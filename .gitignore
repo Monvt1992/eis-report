@@ -5,3 +5,4 @@ output/
 data/raw/
 config/secrets.yaml
 .venv/
+data/history/

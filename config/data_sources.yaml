@@ -21,6 +21,16 @@ material_mapping:
 # Thư mục gốc chứa dữ liệu thô sau khi query (đã .gitignore).
 output_dir: "data/raw"
 
+# Lịch sử cho nguồn 1 + 2: chỉ query phần dữ liệu MỚI thay vì query lại từ đầu.
+# Dữ liệu đã lấy được lưu ở `dir` (mỗi mã vật liệu 1 file + 1 file .state.json
+# ghi khoảng thời gian đã có). Muốn query lại từ đầu: chạy script với --full
+# (hoặc xoá thư mục này).
+history:
+  dir: "data/history"
+  overlap_days: 2     # query lại N ngày cuối mỗi lần để bắt dữ liệu nhập trễ/sửa lại
+  chunk_days: 31      # chia lần query lớn (lần đầu) thành từng đoạn N ngày,
+                      # lưu sau mỗi đoạn -> bị ngắt giữa chừng thì lần sau chạy tiếp
+
 # ---------------------------------------------------------------- Nguồn 1
 source1_mix_result:
   # SQL Server, đăng nhập bằng Windows account (trusted connection)
@@ -51,6 +61,10 @@ source2_production:
   # loại hàng nào không đo Requirement đó thì cột để trống + in cảnh báo.
   # Để [] nếu muốn giữ tất cả đặc tính (kể cả Requirement 9, 11...).
   requirements: [1, 2, 3, 4, 5]
+  # Ghi thêm sheet long_values (từng giá trị đo gốc) vào file Excel. Tắt mặc
+  # định vì ghi Excel hàng trăm nghìn dòng rất chậm; dữ liệu gốc vẫn luôn có
+  # trong data/history/.
+  excel_long_values: false
   # Đổi tên cột đặc tính trong sheet "production" nếu cần. Mặc định tên cột
   # lấy từ KURZTEXT của QM3, "Requirement N; ..." / "Eis N" tự thành "Eis N".
   # Khoá có thể là MERKNR (vd "0010") hoặc KURZTEXT. Ví dụ:

@@ -5,6 +5,9 @@
     python scripts/fetch_source1_mix.py --date-from 2026-01-01 --date-to 2026-09-30
 
 Kết quả: data/raw/source1_mix_result/mix_<Type>_<Mix>.xlsx + mix_ALL.xlsx
+
+Chỉ query phần chưa có: lịch sử lưu ở data/history/ (xem config history).
+Thêm --full để bỏ lịch sử và query lại từ đầu.
 """
 import argparse
 
@@ -19,9 +22,11 @@ def main() -> int:
     ap.add_argument("--config", default=DEFAULT_SOURCES_CONFIG)
     ap.add_argument("--date-from", default=None, help="YYYY-MM-DD (mặc định theo config: 2026-01-01)")
     ap.add_argument("--date-to", default=None, help="YYYY-MM-DD, tính trọn ngày (mặc định: hiện tại)")
+    ap.add_argument("--full", action="store_true",
+                    help="bỏ lịch sử đã lưu, query lại toàn bộ khoảng thời gian")
     args = ap.parse_args()
     try:
-        fetch_source1(load_sources_config(args.config), args.date_from, args.date_to)
+        fetch_source1(load_sources_config(args.config), args.date_from, args.date_to, full=args.full)
     except Exception as e:  # noqa: BLE001
         print(f"✗ Nguồn 1 lỗi: {type(e).__name__}: {e}")
         return 1

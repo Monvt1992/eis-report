@@ -10,6 +10,7 @@ import pandas as pd
 
 from ..cw import cw_from_mixno
 from .common import strip_sql_comments, year_from_mixno_prefix, output_dir, print_summary, resolve_date_range, safe_name, write_table
+from .history import HistoryStore, fmt_window, history_settings, plan_windows
 from .mapping import load_material_mapping, normalize_material
 
 SOURCE_KEY = "source1_mix_result"
@@ -72,32 +73,66 @@ def enrich(df: pd.DataFrame, mapping: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+KEY_COLUMNS = ["MatNo", "MixNo", "MixCreateTime"]
+
+
 def fetch_source1(
     cfg: Dict[str, Any],
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     runner: Optional[QueryRunner] = None,
+    full: bool = False,
 ) -> Dict[str, pd.DataFrame]:
+    """Query Mix Result theo từng mã Mix, chỉ phần chưa có trong lịch sử.
+
+    `full=True`: bỏ lịch sử cũ, query lại toàn bộ khoảng thời gian.
+    """
     scfg = cfg[SOURCE_KEY]
     mapping = load_material_mapping(cfg)
     start, end = resolve_date_range(cfg, date_from, date_to)
     sql = strip_sql_comments(
         Path(scfg.get("query_file", "sql/source1_mix_result.sql")).read_text(encoding="utf-8")
     )
-    materials = [m for m in mapping["Mix"] if m]
+    hist_dir, overlap, chunk = history_settings(cfg)
 
     print(f"[Nguồn 1] SQL Server {scfg['server']} / {scfg['database']}")
-    print(f"[Nguồn 1] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}")
-    print(f"[Nguồn 1] {len(materials)} mã Mix: {', '.join(materials)}")
+    print(f"[Nguồn 1] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}"
+          f"{'  (FULL: query lại từ đầu)' if full else ''}")
 
-    runner = runner or make_sqlserver_runner(scfg)
-    t0 = dt.datetime.now()
-    raw = runner(sql, {"date_from": start, "date_to": end, "materials": materials})
-    print(f"[Nguồn 1] Query xong: {len(raw)} dòng ({(dt.datetime.now() - t0).seconds}s)")
+    runner_holder: Dict[str, QueryRunner] = {}
 
-    df = enrich(raw, mapping)
+    def get_runner() -> QueryRunner:  # chỉ kết nối DB khi thật sự cần query
+        if "r" not in runner_holder:
+            runner_holder["r"] = runner or make_sqlserver_runner(scfg)
+        return runner_holder["r"]
+
+    frames = []
+    for _, row in mapping.iterrows():
+        mix, typ = row["Mix"], row["Type"]
+        store = HistoryStore(hist_dir / SOURCE_KEY, mix, KEY_COLUMNS)
+        if full:
+            store.reset()
+        cov = store.coverage()
+        windows = plan_windows(cov, start, end, overlap, chunk)
+        have = f"lịch sử {fmt_window(cov)}" if cov else "chưa có lịch sử"
+        print(f"[Nguồn 1] Mix {mix} ({typ}): {have}; cần query {len(windows)} đoạn")
+        for w in windows:
+            t0 = dt.datetime.now()
+            new = get_runner()(sql, {"date_from": w[0], "date_to": w[1], "materials": [mix]})
+            if not new.empty:  # chỉ lưu đúng mã Mix này vào lịch sử của nó
+                new = new.loc[new["MatNo"].map(normalize_material) == mix]
+            _, added = store.add(new, w)
+            print(f"          {fmt_window(w)}: {len(new)} dòng (+{added} mới) "
+                  f"({(dt.datetime.now() - t0).seconds}s)")
+        hist = store.load()
+        if not hist.empty:
+            t = pd.to_datetime(hist["MixCreateTime"], errors="coerce")
+            frames.append(hist.loc[(t >= start) & (t < end)])
+
+    raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=KEY_COLUMNS)
+    df = enrich(raw, mapping) if not raw.empty else raw
     out = output_dir(cfg, SOURCE_KEY)
-    parts = split_by_mix(df, mapping)
+    parts = split_by_mix(df, mapping) if not df.empty else {m: df for m in mapping["Mix"]}
     summary = []
     for _, row in mapping.iterrows():
         part = parts[row["Mix"]]

@@ -14,6 +14,7 @@ import pandas as pd
 import yaml
 
 from .common import EXCEL_MAX_ROWS, strip_sql_comments, output_dir, print_summary, resolve_date_range, safe_name, write_table
+from .history import HistoryStore, fmt_window, history_settings, plan_windows
 from .mapping import load_material_mapping
 
 SOURCE_KEY = "source2_production"
@@ -299,16 +300,20 @@ def _write_production(path: Path, wide: pd.DataFrame, long: pd.DataFrame, catalo
     return path
 
 
+KEY_COLUMNS = ["PRUEFLOS", "OPERATION", "MERKNR", "PROBENR", "STUECKNR"]
+
+
 def fetch_source2(
     cfg: Dict[str, Any],
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     runner: Optional[QueryRunner] = None,
     only_fb: Optional[list[str]] = None,
+    full: bool = False,
 ) -> Dict[str, pd.DataFrame]:
-    """Mỗi FB -> 1 file Excel gồm 3 sheet:
-    production (1 dòng / mẫu, giống productiondata.xlsx cũ), characteristics
-    (danh mục đặc tính), long_values (từng giá trị đo gốc).
+    """Mỗi FB -> 1 file Excel: production (1 dòng / mẫu), characteristics,
+    long_values (tuỳ chọn). Chỉ query phần chưa có trong lịch sử
+    (data/history/source2_production/); `full=True` để query lại từ đầu.
     """
     scfg = cfg[SOURCE_KEY]
     mapping = load_material_mapping(cfg)
@@ -322,19 +327,45 @@ def fetch_source2(
     rename = scfg.get("characteristic_names") or {}
     wanted = [int(n) for n in (scfg.get("requirements") or [])]  # rỗng = giữ tất cả
     wanted_cols = [f"Eis {n}" for n in wanted]
+    excel_long = bool(scfg.get("excel_long_values", False))
+    hist_dir, overlap, chunk = history_settings(cfg)
 
     print(f"[Nguồn 2] Oracle QM3 user {scfg['user']}, operation (VORNR) = {operation}")
-    print(f"[Nguồn 2] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}")
-    runner = runner or make_oracle_runner(scfg)
+    print(f"[Nguồn 2] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}"
+          f"{'  (FULL: query lại từ đầu)' if full else ''}")
+
+    runner_holder: Dict[str, QueryRunner] = {}
+
+    def get_runner() -> QueryRunner:  # chỉ kết nối Oracle khi thật sự cần query
+        if "r" not in runner_holder:
+            runner_holder["r"] = runner or make_oracle_runner(scfg)
+        return runner_holder["r"]
 
     out = output_dir(cfg, SOURCE_KEY)
     parts: Dict[str, pd.DataFrame] = {}
     summary = []
     for _, row in mapping.iterrows():
         fb, typ = row["FB"], row["Type"]
-        t0 = dt.datetime.now()
-        long = runner(sql, {"date_from": start, "date_to": end, "material": fb, "operation": operation})
-        long.columns = [str(c).upper() for c in long.columns]
+        # lịch sử tách theo operation để đổi operation không trộn dữ liệu
+        store = HistoryStore(hist_dir / SOURCE_KEY, f"{fb}_op{operation}", KEY_COLUMNS)
+        if full:
+            store.reset()
+        cov = store.coverage()
+        windows = plan_windows(cov, start, end, overlap, chunk)
+        have = f"lịch sử {fmt_window(cov)}" if cov else "chưa có lịch sử"
+        print(f"[Nguồn 2] FB {fb} ({typ}): {have}; cần query {len(windows)} đoạn")
+        for w in windows:
+            t0 = dt.datetime.now()
+            new = get_runner()(sql, {"date_from": w[0], "date_to": w[1], "material": fb, "operation": operation})
+            new.columns = [str(c).upper() for c in new.columns]
+            _, added = store.add(new, w)
+            print(f"          {fmt_window(w)}: {len(new)} giá trị (+{added} mới) "
+                  f"({(dt.datetime.now() - t0).seconds}s)")
+
+        long = store.load()
+        if not long.empty:
+            t = pd.to_datetime(long["MEASURE_TIME"], errors="coerce")
+            long = long.loc[(t >= start) & (t < end)].reset_index(drop=True)
         catalog = characteristic_catalog(long, rename)
         if wanted and not long.empty:
             labels = [characteristic_label(k, m, rename) for k, m in zip(long["KURZTEXT"], long["MERKNR"])]
@@ -347,15 +378,13 @@ def fetch_source2(
             if missing:
                 print(f"          ! FB {fb} ({typ}) không có {', '.join(missing)} ở op {operation} -> để cột trống")
         parts[fb] = wide
-        secs = (dt.datetime.now() - t0).seconds
-        print(f"[Nguồn 2] FB {fb} ({typ}): {len(long)} giá trị đo -> {len(wide)} mẫu ({secs}s)")
-        if not catalog.empty:
-            print("          đặc tính có trong QM3: " + ", ".join(catalog["KURZTEXT"].astype(str).unique()))
+        print(f"          tổng: {len(long)} giá trị đo -> {len(wide)} mẫu")
         label = f"{typ} (FB {fb})"
         if long.empty:
             summary.append((label, 0, Path("(không có dữ liệu, không tạo file)")))
             continue
         path = out / f"production_{safe_name(typ)}_{fb}_op{operation}.xlsx"
-        summary.append((label, len(wide), _write_production(path, wide, long, catalog)))
+        long_for_excel = long if excel_long else long.head(0)
+        summary.append((label, len(wide), _write_production(path, wide, long_for_excel, catalog)))
     print_summary(f"Nguồn 2 - Production QM3 op {operation} (chia theo FB, số dòng = số mẫu)", summary)
     return parts

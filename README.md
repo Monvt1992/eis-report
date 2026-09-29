@@ -56,11 +56,30 @@ Nguồn 1 và 2 mặc định lấy từ **01/01/2026 tới lúc chạy** (`date
 `config/data_sources.yaml`, hoặc thêm `--date-from 2026-01-01 --date-to 2026-09-30`).
 Bảng mapping Type/FB/Mix nằm ở `config/material_mapping.xlsx`.
 
+### Chỉ query dữ liệu mới (lịch sử)
+
+Nguồn 1 và 2 lưu lại mọi thứ đã query vào `data/history/` (mỗi mã Mix / FB 1
+file + 1 file `.state.json` ghi khoảng thời gian đã có). Lần chạy sau chỉ query:
+
+- phần từ lần chạy trước tới hiện tại, cộng thêm 2 ngày cuối query lại
+  (`history.overlap_days`) để bắt dữ liệu nhập trễ / sửa lại — bản ghi trùng
+  được thay bằng bản mới;
+- phần trước ngày bắt đầu cũ, nếu bạn đổi `--date-from` sớm hơn.
+
+Lần đầu (lấy từ đầu năm) được chia thành từng đoạn 31 ngày
+(`history.chunk_days`), mỗi đoạn lưu ngay khi xong — bị ngắt giữa chừng thì
+chạy lại sẽ tiếp tục chứ không làm lại từ đầu. Nếu không có gì mới cần query,
+script không kết nối DB. File Excel trong `data/raw/` luôn được tạo lại từ
+lịch sử nên nội dung vẫn như cũ.
+
+Muốn bỏ lịch sử và query lại từ đầu (ví dụ sau khi sửa file SQL): thêm
+`--full`, hoặc xoá thư mục `data/history/<nguồn>/`.
+
 ### Cài thêm (một lần)
 
 ```bash
 conda activate eis-report
-pip install -r requirements-db.txt     # sqlalchemy, pyodbc, oracledb
+pip install -r requirements-db.txt     # sqlalchemy, pyodbc, oracledb, pyarrow
 ```
 
 Máy cần có "ODBC Driver 17 for SQL Server" (thường đã có trên máy Bosch) và

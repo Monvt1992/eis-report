@@ -18,11 +18,13 @@ def main() -> int:
     ap.add_argument("--config", default=DEFAULT_SOURCES_CONFIG)
     ap.add_argument("--date-from", default=None)
     ap.add_argument("--date-to", default=None)
+    ap.add_argument("--full", action="store_true",
+                    help="bỏ lịch sử đã lưu, query lại toàn bộ khoảng thời gian")
     args = ap.parse_args()
     cfg = load_sources_config(args.config)
     jobs = [
-        ("Nguồn 1 (Mix Result)", lambda: fetch_source1(cfg, args.date_from, args.date_to)),
-        ("Nguồn 2 (Production QM3)", lambda: fetch_source2(cfg, args.date_from, args.date_to)),
+        ("Nguồn 1 (Mix Result)", lambda: fetch_source1(cfg, args.date_from, args.date_to, full=args.full)),
+        ("Nguồn 2 (Production QM3)", lambda: fetch_source2(cfg, args.date_from, args.date_to, full=args.full)),
         ("Nguồn 3 (SDC Excel)", lambda: fetch_source3(cfg)),
     ]
     failed = []

@@ -8,3 +8,7 @@ pyodbc>=5.0
 
 # Nguồn 2 (Oracle QM3) - thin mode, không cần cài Oracle Instant Client
 oracledb>=2.0
+
+# Lưu lịch sử (data/history) dạng Parquet: nhanh + nhỏ hơn. Không có thì tool
+# tự dùng định dạng .pkl của pandas, vẫn chạy bình thường.
+pyarrow>=12

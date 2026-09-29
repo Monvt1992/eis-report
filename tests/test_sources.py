@@ -30,6 +30,7 @@ def cfg(tmp_path):
         "date_range": {"date_from": "2026-01-01", "date_to": "2026-09-30"},
         "material_mapping": {"file": str(mapping), "sheet": "material_mapping"},
         "output_dir": str(tmp_path / "raw"),
+        "history": {"dir": str(tmp_path / "hist"), "chunk_days": 400},  # 1 lần query / mã
         "source1_mix_result": {"server": "s", "database": "d", "query_file": str(ROOT / "sql/source1_mix_result.sql"), "subdir": "s1"},
         "source2_production": {"user": "u", "dsn": "x", "operation": 4020, "query_file": str(sql2), "subdir": "s2"},
     }
@@ -60,21 +61,22 @@ def test_safe_name():
 
 
 def test_source1_splits_by_mix(cfg):
-    seen = {}
+    seen = []
 
     def fake_runner(sql, params):
-        seen.update(params)
+        seen.append(params)
         return pd.DataFrame(
             {
                 "MatNo": ["0320800360", "0320800360", "320800418"],  # mất số 0 đầu vẫn map đúng
                 "MixNo": ["C601-501", "C602-502", "C636-501"],
+                "MixCreateTime": [dt.datetime(2026, 1, 2), dt.datetime(2026, 1, 9), dt.datetime(2026, 9, 1)],
                 "WtAvgEis2": [1.0, 2.0, 3.0],
             }
         )
 
     parts = fetch_source1(cfg, runner=fake_runner)
-    assert seen["materials"] == ["0320800360", "0320800418"]
-    assert seen["date_from"] == dt.datetime(2026, 1, 1)
+    assert [p["materials"] for p in seen] == [["0320800360"], ["0320800418"]]  # query riêng từng Mix
+    assert seen[0]["date_from"] == dt.datetime(2026, 1, 1)
     assert len(parts["0320800360"]) == 2 and len(parts["0320800418"]) == 1
     assert parts["0320800418"]["Type"].iloc[0] == "24/9 AVO"
     assert parts["0320800418"]["MixCW"].iloc[0] == 36
@@ -123,6 +125,7 @@ def test_source2_calls_once_per_fb_and_pivots(cfg):
         return _fake_long(params["material"])
 
     cfg["source2_production"]["characteristic_names"] = {"Dicke": "Thickness"}
+    cfg["source2_production"]["excel_long_values"] = True
     parts = fetch_source2(cfg, runner=fake_runner)
     assert [c["material"] for c in calls] == ["0320800353", "0320800410"]
     assert all(c["operation"] == "4020" for c in calls)  # VORNR là CHAR -> truyền chuỗi

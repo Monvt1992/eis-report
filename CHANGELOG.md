@@ -5,6 +5,27 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-09-29
+
+### Added
+- Lịch sử cho nguồn 1 + 2 (`eis_report/sources/history.py`, config
+  `history`): dữ liệu đã query lưu ở `data/history/<nguồn>/<mã>.parquet` (hoặc
+  `.pkl` nếu chưa có pyarrow) + `.state.json`. Mỗi lần chạy chỉ query phần
+  chưa có + 2 ngày cuối (overlap), bản ghi trùng khoá được thay bằng bản mới.
+  Khoá: nguồn 1 `MatNo+MixNo+MixCreateTime`; nguồn 2
+  `PRUEFLOS+OPERATION+MERKNR+PROBENR+STUECKNR`.
+- Query lớn chia đoạn 31 ngày, lưu sau mỗi đoạn -> chạy lại tiếp tục được
+  sau khi bị ngắt. Không có gì mới thì không kết nối DB.
+- `--full` cho các script fetch: bỏ lịch sử, query lại từ đầu.
+- Nguồn 2: `excel_long_values` (mặc định tắt) — không ghi sheet
+  `long_values` vào Excel vì ghi hàng trăm nghìn dòng rất chậm; dữ liệu gốc
+  vẫn nằm trong `data/history/`.
+
+### Changed
+- Nguồn 1 query riêng từng mã Mix (để lưu lịch sử theo mã).
+- Nguồn 2 SQL: thêm `MATNR LIKE 'mã%'` cạnh `TRIM(MATNR) = mã` để Oracle
+  dùng được index trên MATNR.
+
 ## [0.4.3] - 2026-09-29
 
 ### Changed

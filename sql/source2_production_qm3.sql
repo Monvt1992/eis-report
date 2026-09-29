@@ -3,7 +3,8 @@
 --           (VORNR), đặc tính (MERKNR), mẫu (PROBENR), chi tiết (STUECKNR)
 --   QAIPP = điểm lấy mẫu: CHARGE (cột USERC1, dạng 260102A991) + thời điểm
 --   QAIMV = tên đặc tính (KURZTEXT, vd Eis 1) + dung sai
--- Các cột CHAR có khoảng trắng đuôi nên phải TRIM khi so sánh.
+-- Các cột CHAR có khoảng trắng đuôi nên phải TRIM khi so sánh. Thêm điều kiện
+-- MATNR LIKE 'mã%' để Oracle dùng được index trên MATNR (TRIM thì không).
 -- QAIPP có 2 dòng cho mỗi mẫu (Q83/Q84) và dữ liệu có thể bị gửi lại nhiều lần
 -- -> gom nhóm / lấy bản mới nhất.
 -- Tham số script tự truyền vào: date_from, date_to, material (mã FB), operation.
@@ -27,6 +28,7 @@ WITH se AS (
     FROM QM3.QAISE s
     WHERE s.PRUEFDATUV >= TRUNC(:date_from)
       AND s.PRUEFDATUV <  :date_to
+      AND s.MATNR LIKE :material || '%'
       AND TRIM(s.MATNR) = :material
       AND TRIM(s.VORNR) = :operation
       AND s.MESSWERT IS NOT NULL
@@ -41,7 +43,8 @@ pp AS (
         MAX(TRIM(p.CHARG))  AS CHARG,
         MIN(p.PRUEFDATUM)   AS SAMPLE_TIME
     FROM QM3.QAIPP p
-    WHERE TRIM(p.MATNR) = :material
+    WHERE p.MATNR LIKE :material || '%'
+      AND TRIM(p.MATNR) = :material
       AND TRIM(p.VORNR) = :operation
       AND p.PRUEFDATUM >= TRUNC(:date_from) - 1
       AND p.PRUEFDATUM <  :date_to + 1
