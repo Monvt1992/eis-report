@@ -1,0 +1,57 @@
+# Cấu hình bước THU THẬP DỮ LIỆU từ 3 nguồn (v0.4.0).
+# Chạy từng nguồn:
+#   python scripts/fetch_source1_mix.py
+#   python scripts/fetch_source2_production.py
+#   python scripts/fetch_source3_sdc.py
+# hoặc cả 3:  python scripts/fetch_all_sources.py
+
+# Khoảng thời gian cho 2 nguồn server (nguồn 1 + nguồn 2).
+# date_from: ngày bắt đầu (bao gồm). date_to: để trống = đến thời điểm chạy.
+# Có thể override khi chạy: --date-from 2026-01-01 --date-to 2026-09-30
+date_range:
+  date_from: "2026-01-01"
+  date_to: null
+
+# Bảng mapping vật liệu (sheet material_mapping: Type | FB | Mix).
+# Nguồn 1 chia file theo cột Mix, nguồn 2 chia file theo cột FB.
+material_mapping:
+  file: "config/material_mapping.xlsx"
+  sheet: "material_mapping"
+
+# Thư mục gốc chứa dữ liệu thô sau khi query (đã .gitignore).
+output_dir: "data/raw"
+
+# ---------------------------------------------------------------- Nguồn 1
+source1_mix_result:
+  # SQL Server, đăng nhập bằng Windows account (trusted connection)
+  server: "LTH-SQL-CLUSTER.APAC.BOSCH.COM"
+  database: "DB_DATAMART_SQL"
+  driver: "ODBC Driver 17 for SQL Server"
+  query_file: "sql/source1_mix_result.sql"
+  subdir: "source1_mix_result"
+
+# ---------------------------------------------------------------- Nguồn 2
+source2_production:
+  # Oracle QM3 (production DB LTH)
+  dsn: "(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(HOST=lthorarac01.apac.bosch.com)(PORT=38000)))(CONNECT_DATA=(SERVICE_NAME=PRODDB01_lthorarac01.apac.bosch.com)(SERVER=DEDICATED)))"
+  user: "QM3R"
+  # KHÔNG ghi password vào file này (file này nằm trên GitHub).
+  # Password được lấy theo thứ tự:
+  #   1) biến môi trường EIS_ORACLE_PASSWORD
+  #   2) config/secrets.yaml  ->  oracle_password: "..."   (đã .gitignore)
+  #   3) hỏi trực tiếp khi chạy script
+  password_env: "EIS_ORACLE_PASSWORD"
+  # Oracle DB đời cũ có thể báo lỗi DPY-3015 (password verifier) ở chế độ
+  # "thin" mặc định. Khi đó bật thick mode + trỏ tới Oracle Instant Client.
+  thick_mode: false
+  instant_client_dir: null        # vd "C:/oracle/instantclient_19_20"
+  operation: 4020
+  query_file: "sql/source2_production_qm3.sql"
+  discover_query_file: "sql/source2_discover_qm3.sql"
+  subdir: "source2_production"
+
+# ---------------------------------------------------------------- Nguồn 3
+source3_sdc:
+  file: "data/SDC_result.xlsx"
+  sheet: "SDC_Result"
+  subdir: "source3_sdc"

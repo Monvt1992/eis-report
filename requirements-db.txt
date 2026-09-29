@@ -5,3 +5,6 @@
 # không cài qua pip được).
 sqlalchemy>=2.0
 pyodbc>=5.0
+
+# Nguồn 2 (Oracle QM3) - thin mode, không cần cài Oracle Instant Client
+oracledb>=2.0

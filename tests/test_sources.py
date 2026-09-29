@@ -1,0 +1,149 @@
+"""Test bước thu thập dữ liệu 3 nguồn, không cần kết nối DB thật."""
+
+import datetime as dt
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from eis_report.sources.common import resolve_date_range, safe_name
+from eis_report.sources.mapping import load_material_mapping, normalize_material
+from eis_report.sources.source1_mix import fetch_source1
+from eis_report.sources.source2_production import fetch_source2, load_query
+from eis_report.sources.source3_sdc import clean_sdc
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    mapping = tmp_path / "mapping.xlsx"
+    pd.DataFrame(
+        {"Type": ["24/6", "24/9 AVO"], "FB": ["0320800353", "0320800410"], "Mix": ["0320800360", "0320800418"]}
+    ).to_excel(mapping, sheet_name="material_mapping", index=False)
+    sql2 = tmp_path / "q2.sql"
+    sql2.write_text(
+        "-- comment <NOT_A_PLACEHOLDER>\nSELECT * FROM T WHERE m = :material AND op = :operation "
+        "AND t >= :date_from AND t < :date_to;"
+    )
+    return {
+        "date_range": {"date_from": "2026-01-01", "date_to": "2026-09-30"},
+        "material_mapping": {"file": str(mapping), "sheet": "material_mapping"},
+        "output_dir": str(tmp_path / "raw"),
+        "source1_mix_result": {"server": "s", "database": "d", "query_file": str(ROOT / "sql/source1_mix_result.sql"), "subdir": "s1"},
+        "source2_production": {"user": "u", "dsn": "x", "operation": 4020, "query_file": str(sql2), "subdir": "s2"},
+    }
+
+
+def test_normalize_material_keeps_leading_zero():
+    assert normalize_material(320800353) == "0320800353"
+    assert normalize_material("0320800353") == "0320800353"
+    assert normalize_material(320800353.0) == "0320800353"
+
+
+def test_real_mapping_file_loads():
+    m = load_material_mapping({"material_mapping": {"file": str(ROOT / "config/material_mapping.xlsx")}})
+    assert len(m) == 6
+    assert m["Mix"].str.len().eq(10).all() and m["FB"].str.len().eq(10).all()
+
+
+def test_date_range_defaults_and_inclusive_end(cfg):
+    start, end = resolve_date_range(cfg)
+    assert start == dt.datetime(2026, 1, 1)
+    assert end == dt.datetime(2026, 10, 1)  # trọn ngày 30/9
+    _, end_now = resolve_date_range({"date_range": {"date_from": "2026-01-01"}}, now=dt.datetime(2026, 9, 29, 11))
+    assert end_now == dt.datetime(2026, 9, 29, 11)
+
+
+def test_safe_name():
+    assert safe_name("24/9 AVO") == "24-9_AVO"
+
+
+def test_source1_splits_by_mix(cfg):
+    seen = {}
+
+    def fake_runner(sql, params):
+        seen.update(params)
+        return pd.DataFrame(
+            {
+                "MatNo": ["0320800360", "0320800360", "320800418"],  # mất số 0 đầu vẫn map đúng
+                "MixNo": ["C601-501", "C602-502", "C636-501"],
+                "WtAvgEis2": [1.0, 2.0, 3.0],
+            }
+        )
+
+    parts = fetch_source1(cfg, runner=fake_runner)
+    assert seen["materials"] == ["0320800360", "0320800418"]
+    assert seen["date_from"] == dt.datetime(2026, 1, 1)
+    assert len(parts["0320800360"]) == 2 and len(parts["0320800418"]) == 1
+    assert parts["0320800418"]["Type"].iloc[0] == "24/9 AVO"
+    assert parts["0320800418"]["MixCW"].iloc[0] == 36
+    out = Path(cfg["output_dir"]) / "s1"
+    assert (out / "mix_24-6_0320800360.xlsx").exists()
+    assert (out / "mix_24-9_AVO_0320800418.xlsx").exists()
+    assert (out / "mix_ALL.xlsx").exists()
+
+
+def test_source1_sql_compiles_with_expanding_in_list():
+    from sqlalchemy import bindparam, text
+    from sqlalchemy.dialects import mssql
+
+    sql = (ROOT / "sql/source1_mix_result.sql").read_text(encoding="utf-8")
+    stmt = text(sql).bindparams(bindparam("materials", expanding=True))
+    stmt = stmt.bindparams(materials=["0320800360", "0320800418"], date_from=dt.datetime(2026, 1, 1), date_to=dt.datetime(2026, 9, 30))
+    compiled = stmt.compile(dialect=mssql.dialect(), compile_kwargs={"render_postcompile": True})
+    compiled_sql = " ".join(str(compiled).split())
+    assert "[ElementNEMaterialNumber] IN (" in compiled_sql
+    assert "IN (:materials_1, :materials_2)" in compiled_sql  # mỗi mã Mix 1 tham số
+
+
+def test_source2_calls_once_per_fb_with_operation(cfg):
+    calls = []
+
+    def fake_runner(sql, params):
+        calls.append(params)
+        if params["material"] == "0320800410":
+            return pd.DataFrame(columns=["MEETMOMENT", "CHARGE", "Eis 1"])
+        return pd.DataFrame(
+            {"MEETMOMENT": [dt.datetime(2026, 9, 7, 8)], "CHARGE": ["260907A001"], "Eis 1": [0.5]}
+        )
+
+    parts = fetch_source2(cfg, runner=fake_runner)
+    assert [c["material"] for c in calls] == ["0320800353", "0320800410"]
+    assert all(c["operation"] == 4020 for c in calls)
+    assert parts["0320800353"]["CW"].iloc[0] == 37
+    out = Path(cfg["output_dir"]) / "s2"
+    assert (out / "production_24-6_0320800353_op4020.xlsx").exists()
+    assert not list(out.glob("*0320800410*"))  # FB không có dữ liệu -> không tạo file
+
+
+def test_source2_template_refuses_unfilled_placeholders():
+    with pytest.raises(ValueError, match="EIS1_COL"):
+        load_query(ROOT / "sql/source2_production_qm3.sql")
+
+
+def test_source2_load_query_ignores_comments_and_semicolon(cfg):
+    q = load_query(Path(cfg["source2_production"]["query_file"]))
+    assert "NOT_A_PLACEHOLDER" not in q and not q.endswith(";")
+
+
+def test_clean_sdc():
+    raw = pd.DataFrame(
+        {
+            "Belt type": ["901082-L-TbP", "901094-L-HcP", None],
+            "Frequency": ["0K", "400k", None],
+            "Mix number": ["C636-501", "B952-636", None],
+            "Select for KPI": ["PC", None, None],
+            "Test Order": ["PC1", None, None],
+            "PCP Running hours/SDC status": ["EOT", 28.3, None],
+            "Breakage infor.": ["Unbroken", "Element", None],
+            "SDC result": ["SDC OK", "SDC element breakage", None],
+            "SDC OK": [None, None, None],
+        }
+    )
+    df = clean_sdc(raw)
+    assert len(df) == 2
+    assert df["Frequency_k"].tolist() == [0, 400]
+    assert df["MixCW"].iloc[0] == 36 and df["MixYear"].iloc[0] == 2026
+    assert df["MixYear"].iloc[1] == 2019  # B952 -> 2019, không phải 2029
+    assert "SDC OK" not in df.columns

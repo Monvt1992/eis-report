@@ -5,6 +5,41 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-09-29
+
+### Added
+- Bước thu thập dữ liệu từ 3 nguồn (chưa đụng tới phần tạo report), mỗi
+  nguồn 1 script chạy riêng được, cấu hình chung ở `config/data_sources.yaml`:
+  - `scripts/fetch_source1_mix.py` — Mix Result (SQL Server
+    `LTH-SQL-CLUSTER` / `DB_DATAMART_SQL`), từ 01/01/2026 tới hiện tại, chia
+    1 file cho mỗi mã **Mix** trong material mapping + 1 file tổng
+    `mix_ALL.xlsx`.
+  - `scripts/fetch_source2_production.py` — dữ liệu đo sản xuất (Oracle
+    QM3), chỉ **operation 4020**, từ 01/01/2026 tới hiện tại, chia 1 file cho
+    mỗi mã **FB**. Có `--discover` để dò tên bảng/cột trong QM3.
+  - `scripts/fetch_source3_sdc.py` — đọc + làm sạch `SDC_result.xlsx`
+    (sheet `SDC_Result`): bỏ các cột tổng hợp trống, chuẩn hoá Frequency
+    (`0k`/`0K` -> `0K`, thêm cột số `Frequency_k`), thêm `MixYear`/`MixCW`.
+  - `scripts/fetch_all_sources.py` — chạy lần lượt cả 3 nguồn.
+- `config/material_mapping.xlsx` (Type | FB | Mix, 6 loại belt).
+- Khoảng thời gian đổi được qua config hoặc `--date-from/--date-to`.
+- Password Oracle lấy từ biến môi trường `EIS_ORACLE_PASSWORD`, hoặc
+  `config/secrets.yaml` (gitignored), hoặc hỏi khi chạy — không lưu trong repo.
+- `.gitignore` (bỏ `__pycache__`, file lock `~$*.xlsx`, `data/raw/`, `output/`,
+  `config/secrets.yaml`).
+
+### Changed
+- Query Mix Result mới (`sql/source1_mix_result.sql`) lọc theo ngày tạo mix
+  và danh sách Mix trong mapping thay vì cố định `0320800451` + tiền tố
+  `C2..C9`; `WtAvgEis14` giờ tính cho mọi mã (trước chỉ cho 0451/0453); thêm
+  cột `MixCreateTime`, `NoOfBatches`.
+- Năm của MixNo tính theo chữ cái đầu (B=201x, C=202x) cho dữ liệu mới —
+  `B952-636` ra 2019 thay vì 2029.
+
+### Chưa xong
+- `sql/source2_production_qm3.sql` còn placeholder `<...>` cho tên bảng/cột
+  QM3 — cần điền trước khi chạy nguồn 2.
+
 ## [0.3.0] - 2026-09-14
 
 ### Added

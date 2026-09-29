@@ -41,6 +41,58 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+## Thu thập dữ liệu từ 3 nguồn (v0.4.0)
+
+Bước này chỉ **lấy dữ liệu về máy** (chưa tạo report). Kết quả nằm trong
+`data/raw/` (không upload lên GitHub).
+
+| Nguồn | Script | Chia file theo | Kết quả |
+|---|---|---|---|
+| 1. Mix Result — SQL Server `LTH-SQL-CLUSTER` / `DB_DATAMART_SQL` | `scripts/fetch_source1_mix.py` | cột **Mix** | `data/raw/source1_mix_result/mix_<Type>_<Mix>.xlsx` + `mix_ALL.xlsx` |
+| 2. Production — Oracle QM3, **operation 4020** | `scripts/fetch_source2_production.py` | cột **FB** | `data/raw/source2_production/production_<Type>_<FB>_op4020.xlsx` |
+| 3. SDC result — `data/SDC_result.xlsx`, sheet `SDC_Result` | `scripts/fetch_source3_sdc.py` | (không chia) | `data/raw/source3_sdc/sdc_result.xlsx` |
+
+Nguồn 1 và 2 mặc định lấy từ **01/01/2026 tới lúc chạy** (`date_range` trong
+`config/data_sources.yaml`, hoặc thêm `--date-from 2026-01-01 --date-to 2026-09-30`).
+Bảng mapping Type/FB/Mix nằm ở `config/material_mapping.xlsx`.
+
+### Cài thêm (một lần)
+
+```bash
+conda activate eis-report
+pip install -r requirements-db.txt     # sqlalchemy, pyodbc, oracledb
+```
+
+Máy cần có "ODBC Driver 17 for SQL Server" (thường đã có trên máy Bosch) và
+phải đang ở mạng Bosch/VPN.
+
+### Password Oracle (nguồn 2)
+
+Không ghi password vào repo. Chọn 1 trong 3 cách:
+
+1. Copy `config/secrets.example.yaml` thành `config/secrets.yaml` rồi điền
+   `oracle_password` (file này đã được `.gitignore`, đừng upload lên GitHub).
+2. Hoặc đặt biến môi trường: `set EIS_ORACLE_PASSWORD=...` (cmd).
+3. Hoặc để trống — script sẽ hỏi password khi chạy.
+
+### Chạy
+
+```bash
+python scripts/fetch_source3_sdc.py              # nguồn 3 (Excel)
+python scripts/fetch_source1_mix.py              # nguồn 1 (SQL Server)
+python scripts/fetch_source2_production.py --discover   # nguồn 2: lần đầu, dò bảng QM3
+python scripts/fetch_source2_production.py              # nguồn 2: lấy dữ liệu
+python scripts/fetch_all_sources.py              # hoặc chạy cả 3
+```
+
+**Lần đầu chạy nguồn 2:** file `sql/source2_production_qm3.sql` còn các chỗ
+`<...>` (tên bảng/cột QM3) cần điền. Lệnh `--discover` tạo file
+`data/raw/source2_production/_qm3_schema_discovery.xlsx`, sheet
+`table_ranking` xếp hạng các bảng/view có cột giống MEETMOMENT / CHARGE /
+OPERATION / EIS / MATERIAL — dùng file đó để điền SQL. Nếu Oracle báo lỗi
+`DPY-3015`, đặt `thick_mode: true` + `instant_client_dir` trong
+`config/data_sources.yaml`.
+
 ## Chạy thử ngay với dữ liệu mẫu (không cần file thật)
 
 ```bash
