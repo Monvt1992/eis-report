@@ -95,8 +95,14 @@ lọc `MATNR` = mã FB và `VORNR` = 4020. Mỗi FB ra 1 file Excel 3 sheet:
   số giá trị, min/max, dung sai) — dùng để kiểm tra cột nào là Eis 1/2/4/5.
 - `long_values`: từng giá trị đo gốc.
 
-Tên cột lấy từ `KURZTEXT`; dạng `EIS1`/`Eis 1` tự đổi thành `Eis 1`. Nếu QM3
-đặt tên khác, khai báo `characteristic_names` trong `config/data_sources.yaml`.
+"Eis" (tiếng Hà Lan) = Requirement. QM3 đặt tên đặc tính kiểu
+`Requirement 1; 24/6` → script đổi thành cột `Eis 1`. Mặc định chỉ lấy
+**Requirement 1–5** (`requirements: [1, 2, 3, 4, 5]` trong
+`config/data_sources.yaml`), nên file của mọi loại hàng đều có đúng các cột
+`Eis 1` … `Eis 5`; loại nào không đo Requirement đó ở op 4020 (vd 24/6 không
+có Requirement 5) thì cột để trống và script in cảnh báo. Sheet
+`characteristics` vẫn liệt kê mọi đặc tính có trong QM3, cột `selected` cho
+biết cái nào được lấy. Đặt `requirements: []` để lấy tất cả.
 Nên chạy thử 1 FB, 1 tuần trước:
 `python scripts/fetch_source2_production.py --fb 0320800353 --date-from 2026-09-21`.
 `--discover` vẫn dùng được để dò lại schema QM3 khi cần. Nếu Oracle báo lỗi

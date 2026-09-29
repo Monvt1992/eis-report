@@ -223,3 +223,32 @@ def test_discover_schema_ranks_and_samples(cfg, tmp_path, monkeypatch):
     book = pd.read_excel(path, sheet_name=None)
     assert book["table_ranking"]["TABLE_NAME"].iloc[0] == "MEETDATA"
     assert {"all_columns", "synonyms", "s_MEETDATA", "s_HG_HISTORY"} <= set(book)
+
+
+def test_requirement_names_map_to_eis():
+    from eis_report.sources.source2_production import characteristic_label, requirement_number
+
+    assert characteristic_label("Requirement 1; 24/6", "0010") == "Eis 1"
+    assert characteristic_label("Requirement 11; 24/6", "0060") == "Eis 11"
+    assert characteristic_label("Requirement 9; 24/6 1.5", "0050") == "Eis 9"
+    assert characteristic_label("EIS2", "0020") == "Eis 2"
+    assert characteristic_label("Dicke", "0070") == "Dicke"
+    assert requirement_number("Requirement 12x") is None or requirement_number("Requirement 12x") == 12
+
+
+def test_source2_keeps_only_requirements_1_to_5(cfg):
+    base = _fake_long("0320800353")
+    extra = base[base["MERKNR"] == "0010"].copy()
+    extra["MERKNR"], extra["KURZTEXT"] = "0060", "Requirement 11; 24/6"
+    long = pd.concat([base, extra], ignore_index=True)
+    long.loc[long["MERKNR"] == "0010", "KURZTEXT"] = "Requirement 1; 24/6"
+    long.loc[long["MERKNR"] == "0020", "KURZTEXT"] = "Requirement 2; 24/6"
+
+    cfg["source2_production"]["requirements"] = [1, 2, 3, 4, 5]
+    parts = fetch_source2(cfg, runner=lambda sql, p: long.copy() if p["material"] == "0320800353" else long.head(0))
+    wide = parts["0320800353"]
+    eis_cols = [c for c in wide.columns if str(c).startswith("Eis")]
+    assert eis_cols == ["Eis 1", "Eis 2", "Eis 3", "Eis 4", "Eis 5"]
+    assert wide["Eis 1"].iloc[0] == pytest.approx(0.3)
+    assert wide[["Eis 3", "Eis 4", "Eis 5"]].isna().all().all()  # không đo -> cột trống
+    assert "Dicke" not in wide.columns and "Eis 11" not in wide.columns

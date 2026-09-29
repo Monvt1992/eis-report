@@ -176,7 +176,16 @@ def _excel_safe(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-_EIS_RE = re.compile(r"^\s*EIS\s*[-_ ]?\s*(\d+)\s*$", re.IGNORECASE)
+# "Eis" (tiếng Hà Lan) = "Requirement". KURZTEXT trong QM3 có dạng
+# "Requirement 1; 24/6" hoặc "Requirement 9; 24/6 1.5" -> lấy số ngay sau chữ.
+_EIS_RE = re.compile(r"^\s*(?:EIS|REQUIREMENT)\s*[-_ ]?\s*(\d+)(?!\d)", re.IGNORECASE)
+
+
+def requirement_number(kurztext: Any) -> Optional[int]:
+    if pd.isna(kurztext):
+        return None
+    m = _EIS_RE.match(str(kurztext))
+    return int(m.group(1)) if m else None
 
 
 def characteristic_label(kurztext: Any, merknr: Any, rename: Optional[Dict[str, str]] = None) -> str:
@@ -187,20 +196,25 @@ def characteristic_label(kurztext: Any, merknr: Any, rename: Optional[Dict[str, 
     for key in (code, text):
         if key and key in rename:
             return rename[key]
-    m = _EIS_RE.match(text)
-    if m:
-        return f"Eis {int(m.group(1))}"
+    n = requirement_number(text)
+    if n is not None:
+        return f"Eis {n}"
     return text or f"MERK_{code}"
 
 
-def pivot_production(long: pd.DataFrame, rename: Optional[Dict[str, str]] = None) -> pd.DataFrame:
+def pivot_production(
+    long: pd.DataFrame,
+    rename: Optional[Dict[str, str]] = None,
+    required_columns: Optional[list[str]] = None,
+) -> pd.DataFrame:
     """Xoay dữ liệu dài -> 1 dòng / mẫu (PRUEFLOS + PROBENR).
 
     MEETMOMENT = thời điểm lấy mẫu (QAIPP), thiếu thì lấy lần đo sớm nhất.
     Mỗi đặc tính = trung bình các chi tiết (STUECKNR) trong mẫu đó.
     """
+    required_columns = required_columns or []
     if long.empty:
-        return pd.DataFrame(columns=["MEETMOMENT", "CHARGE", "PRUEFLOS", "PROBENR"])
+        return pd.DataFrame(columns=["MEETMOMENT", "CHARGE", "PRUEFLOS", "PROBENR", *required_columns])
     df = long.copy()
     df["MESSWERT"] = pd.to_numeric(df["MESSWERT"], errors="coerce")
     df["CHAR_LABEL"] = [characteristic_label(k, m, rename) for k, m in zip(df["KURZTEXT"], df["MERKNR"])]
@@ -217,6 +231,9 @@ def pivot_production(long: pd.DataFrame, rename: Optional[Dict[str, str]] = None
     )
     values = df.pivot_table(index=keys, columns="CHAR_LABEL", values="MESSWERT", aggfunc="mean", dropna=False)
     values.columns.name = None
+    for col in required_columns:  # loại hàng không đo Requirement này -> cột trống
+        if col not in values.columns:
+            values[col] = float("nan")
 
     # "Eis 1, Eis 2, ..." xếp theo số, các đặc tính khác xếp sau
     def _order(c: str):
@@ -303,6 +320,8 @@ def fetch_source2(
     sql = load_query(Path(scfg.get("query_file", "sql/source2_production_qm3.sql")))
     operation = str(scfg.get("operation", "4020")).strip()  # VORNR là cột CHAR
     rename = scfg.get("characteristic_names") or {}
+    wanted = [int(n) for n in (scfg.get("requirements") or [])]  # rỗng = giữ tất cả
+    wanted_cols = [f"Eis {n}" for n in wanted]
 
     print(f"[Nguồn 2] Oracle QM3 user {scfg['user']}, operation (VORNR) = {operation}")
     print(f"[Nguồn 2] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}")
@@ -316,13 +335,22 @@ def fetch_source2(
         t0 = dt.datetime.now()
         long = runner(sql, {"date_from": start, "date_to": end, "material": fb, "operation": operation})
         long.columns = [str(c).upper() for c in long.columns]
-        wide = _add_calendar(pivot_production(long, rename), typ, fb)
         catalog = characteristic_catalog(long, rename)
+        if wanted and not long.empty:
+            labels = [characteristic_label(k, m, rename) for k, m in zip(long["KURZTEXT"], long["MERKNR"])]
+            keep = pd.Series(labels, index=long.index).isin(wanted_cols)
+            catalog.insert(1, "selected", catalog["column_in_output"].isin(wanted_cols))
+            long = long.loc[keep].reset_index(drop=True)
+        wide = _add_calendar(pivot_production(long, rename, wanted_cols), typ, fb)
+        if wanted and not catalog.empty:
+            missing = [c for c in wanted_cols if c not in set(catalog["column_in_output"])]
+            if missing:
+                print(f"          ! FB {fb} ({typ}) không có {', '.join(missing)} ở op {operation} -> để cột trống")
         parts[fb] = wide
         secs = (dt.datetime.now() - t0).seconds
         print(f"[Nguồn 2] FB {fb} ({typ}): {len(long)} giá trị đo -> {len(wide)} mẫu ({secs}s)")
         if not catalog.empty:
-            print("          đặc tính: " + ", ".join(catalog["column_in_output"].astype(str).unique()))
+            print("          đặc tính có trong QM3: " + ", ".join(catalog["KURZTEXT"].astype(str).unique()))
         label = f"{typ} (FB {fb})"
         if long.empty:
             summary.append((label, 0, Path("(không có dữ liệu, không tạo file)")))

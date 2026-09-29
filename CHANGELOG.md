@@ -5,6 +5,17 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-09-29
+
+### Changed
+- Nguồn 2: đặc tính QM3 tên `Requirement N; <loại>` (Eis = Requirement) giờ
+  ra cột `Eis N`. Chỉ lấy Requirement 1–5 (`requirements` trong config);
+  mọi FB đều có đủ cột `Eis 1`…`Eis 5`, loại không đo thì để trống + cảnh báo.
+  Sheet `long_values` chỉ còn các Requirement được chọn; sheet
+  `characteristics` giữ đủ, thêm cột `selected`.
+- Đã đối chiếu với file thật FB 0320800353 (24/6), 21–24/09/2026: 188 mẫu,
+  Eis 1–4 khớp tuyệt đối bản v0.4.2; 24/6 không có Requirement 5 ở op 4020.
+
 ## [0.4.2] - 2026-09-29
 
 ### Added

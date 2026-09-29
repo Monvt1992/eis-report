@@ -46,8 +46,13 @@ source2_production:
   thick_mode: false
   instant_client_dir: null        # vd "C:/oracle/instantclient_19_20"
   operation: "4020"               # cột VORNR trong QM3 (dạng chữ)
+  # Requirement cần lấy ("Eis" tiếng Hà Lan = Requirement). QM3 đặt tên kiểu
+  # "Requirement 1; 24/6" -> ra cột "Eis 1". Mọi FB đều có đủ các cột này;
+  # loại hàng nào không đo Requirement đó thì cột để trống + in cảnh báo.
+  # Để [] nếu muốn giữ tất cả đặc tính (kể cả Requirement 9, 11...).
+  requirements: [1, 2, 3, 4, 5]
   # Đổi tên cột đặc tính trong sheet "production" nếu cần. Mặc định tên cột
-  # lấy từ KURZTEXT của QM3, "EIS1"/"Eis 1"/"EIS-1" tự thành "Eis 1".
+  # lấy từ KURZTEXT của QM3, "Requirement N; ..." / "Eis N" tự thành "Eis N".
   # Khoá có thể là MERKNR (vd "0010") hoặc KURZTEXT. Ví dụ:
   #   characteristic_names:
   #     "0010": "Eis 1"
