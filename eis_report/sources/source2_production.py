@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, Optional
 import pandas as pd
 import yaml
 
-from .common import strip_sql_comments, output_dir, print_summary, resolve_date_range, safe_name, write_table
+from .common import EXCEL_MAX_ROWS, strip_sql_comments, output_dir, print_summary, resolve_date_range, safe_name, write_table
 from .mapping import load_material_mapping
 
 SOURCE_KEY = "source2_production"
@@ -176,6 +176,112 @@ def _excel_safe(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+_EIS_RE = re.compile(r"^\s*EIS\s*[-_ ]?\s*(\d+)\s*$", re.IGNORECASE)
+
+
+def characteristic_label(kurztext: Any, merknr: Any, rename: Optional[Dict[str, str]] = None) -> str:
+    """Tên cột cho 1 đặc tính: ưu tiên map trong config, rồi 'Eis N', rồi KURZTEXT."""
+    text = "" if pd.isna(kurztext) else str(kurztext).strip()
+    code = "" if pd.isna(merknr) else str(merknr).strip()
+    rename = rename or {}
+    for key in (code, text):
+        if key and key in rename:
+            return rename[key]
+    m = _EIS_RE.match(text)
+    if m:
+        return f"Eis {int(m.group(1))}"
+    return text or f"MERK_{code}"
+
+
+def pivot_production(long: pd.DataFrame, rename: Optional[Dict[str, str]] = None) -> pd.DataFrame:
+    """Xoay dữ liệu dài -> 1 dòng / mẫu (PRUEFLOS + PROBENR).
+
+    MEETMOMENT = thời điểm lấy mẫu (QAIPP), thiếu thì lấy lần đo sớm nhất.
+    Mỗi đặc tính = trung bình các chi tiết (STUECKNR) trong mẫu đó.
+    """
+    if long.empty:
+        return pd.DataFrame(columns=["MEETMOMENT", "CHARGE", "PRUEFLOS", "PROBENR"])
+    df = long.copy()
+    df["MESSWERT"] = pd.to_numeric(df["MESSWERT"], errors="coerce")
+    df["CHAR_LABEL"] = [characteristic_label(k, m, rename) for k, m in zip(df["KURZTEXT"], df["MERKNR"])]
+    keys = ["PRUEFLOS", "PROBENR"]
+
+    head = df.groupby(keys, dropna=False).agg(
+        SAMPLE_TIME=("SAMPLE_TIME", "min"),
+        MEASURE_TIME=("MEASURE_TIME", "min"),
+        CHARGE=("CHARGE", "first"),
+        MASCHINE=("MASCHINE", "first"),
+    )
+    head["MEETMOMENT"] = pd.to_datetime(head["SAMPLE_TIME"], errors="coerce").fillna(
+        pd.to_datetime(head["MEASURE_TIME"], errors="coerce")
+    )
+    values = df.pivot_table(index=keys, columns="CHAR_LABEL", values="MESSWERT", aggfunc="mean", dropna=False)
+    values.columns.name = None
+
+    # "Eis 1, Eis 2, ..." xếp theo số, các đặc tính khác xếp sau
+    def _order(c: str):
+        m = re.match(r"^Eis (\d+)$", c)
+        return (0, int(m.group(1)), "") if m else (1, 0, c)
+
+    values = values[sorted(values.columns, key=_order)]
+    wide = head[["MEETMOMENT", "CHARGE", "MASCHINE"]].join(values).reset_index()
+    first = ["MEETMOMENT", "CHARGE"]
+    wide = wide[first + [c for c in wide.columns if c not in first]]
+    return wide.sort_values("MEETMOMENT", kind="stable").reset_index(drop=True)
+
+
+def characteristic_catalog(long: pd.DataFrame, rename: Optional[Dict[str, str]] = None) -> pd.DataFrame:
+    """Danh mục đặc tính đo ở operation này, để kiểm tra cột nào là Eis 1/2/4/5."""
+    if long.empty:
+        return pd.DataFrame()
+    df = long.copy()
+    df["MESSWERT"] = pd.to_numeric(df["MESSWERT"], errors="coerce")
+    cat = (
+        df.groupby(["MERKNR", "KURZTEXT", "VERWMERKM"], dropna=False)
+        .agg(
+            n_values=("MESSWERT", "size"),
+            mean=("MESSWERT", "mean"),
+            min=("MESSWERT", "min"),
+            max=("MESSWERT", "max"),
+            SOLLWERT=("SOLLWERT", "first"),
+            TOL_LOW=("TOL_LOW", "first"),
+            TOL_HIGH=("TOL_HIGH", "first"),
+            UNIT=("UNIT", "first"),
+        )
+        .reset_index()
+    )
+    cat.insert(0, "column_in_output", [characteristic_label(k, m, rename) for k, m in zip(cat["KURZTEXT"], cat["MERKNR"])])
+    return cat
+
+
+def _add_calendar(df: pd.DataFrame, typ: str, fb: str) -> pd.DataFrame:
+    df = df.copy()
+    df.insert(0, "Type", typ)
+    df.insert(1, "FB", fb)
+    if "MEETMOMENT" in df.columns and not df.empty:
+        df["MEETMOMENT"] = pd.to_datetime(df["MEETMOMENT"], errors="coerce")
+        iso = df["MEETMOMENT"].dt.isocalendar()
+        df["Year"] = iso["year"].astype("Int64")
+        df["CW"] = iso["week"].astype("Int64")
+    return df
+
+
+def _write_production(path: Path, wide: pd.DataFrame, long: pd.DataFrame, catalog: pd.DataFrame) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if len(long) > EXCEL_MAX_ROWS:
+        # dữ liệu dài quá giới hạn Excel -> ghi riêng ra CSV cạnh file Excel
+        long_path = path.with_name(path.stem + "_long.csv")
+        long.to_csv(long_path, index=False, encoding="utf-8-sig")
+        print(f"[Nguồn 2]   dữ liệu dài {len(long)} dòng > giới hạn Excel -> {long_path}")
+        long = long.head(0)
+    with pd.ExcelWriter(path) as xw:
+        wide.to_excel(xw, sheet_name="production", index=False)
+        catalog.to_excel(xw, sheet_name="characteristics", index=False)
+        if not long.empty:
+            _excel_safe(long).to_excel(xw, sheet_name="long_values", index=False)
+    return path
+
+
 def fetch_source2(
     cfg: Dict[str, Any],
     date_from: Optional[str] = None,
@@ -183,15 +289,22 @@ def fetch_source2(
     runner: Optional[QueryRunner] = None,
     only_fb: Optional[list[str]] = None,
 ) -> Dict[str, pd.DataFrame]:
+    """Mỗi FB -> 1 file Excel gồm 3 sheet:
+    production (1 dòng / mẫu, giống productiondata.xlsx cũ), characteristics
+    (danh mục đặc tính), long_values (từng giá trị đo gốc).
+    """
     scfg = cfg[SOURCE_KEY]
     mapping = load_material_mapping(cfg)
     if only_fb:
         mapping = mapping[mapping["FB"].isin(only_fb)].reset_index(drop=True)
+        if mapping.empty:
+            raise ValueError(f"Không có mã FB nào trong mapping khớp {only_fb}")
     start, end = resolve_date_range(cfg, date_from, date_to)
     sql = load_query(Path(scfg.get("query_file", "sql/source2_production_qm3.sql")))
-    operation = scfg.get("operation", 4020)
+    operation = str(scfg.get("operation", "4020")).strip()  # VORNR là cột CHAR
+    rename = scfg.get("characteristic_names") or {}
 
-    print(f"[Nguồn 2] Oracle QM3 user {scfg['user']}, operation = {operation}")
+    print(f"[Nguồn 2] Oracle QM3 user {scfg['user']}, operation (VORNR) = {operation}")
     print(f"[Nguồn 2] Thời gian: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M}")
     runner = runner or make_oracle_runner(scfg)
 
@@ -201,21 +314,20 @@ def fetch_source2(
     for _, row in mapping.iterrows():
         fb, typ = row["FB"], row["Type"]
         t0 = dt.datetime.now()
-        df = runner(sql, {"date_from": start, "date_to": end, "material": fb, "operation": operation})
-        df.insert(0, "Type", typ)
-        df.insert(1, "FB", fb)
-        if "MEETMOMENT" in df.columns:
-            df["MEETMOMENT"] = pd.to_datetime(df["MEETMOMENT"], errors="coerce")
-            iso = df["MEETMOMENT"].dt.isocalendar()
-            df["Year"] = iso["year"].astype("Int64")
-            df["CW"] = iso["week"].astype("Int64")
-        parts[fb] = df
-        print(f"[Nguồn 2] FB {fb} ({typ}): {len(df)} dòng ({(dt.datetime.now() - t0).seconds}s)")
+        long = runner(sql, {"date_from": start, "date_to": end, "material": fb, "operation": operation})
+        long.columns = [str(c).upper() for c in long.columns]
+        wide = _add_calendar(pivot_production(long, rename), typ, fb)
+        catalog = characteristic_catalog(long, rename)
+        parts[fb] = wide
+        secs = (dt.datetime.now() - t0).seconds
+        print(f"[Nguồn 2] FB {fb} ({typ}): {len(long)} giá trị đo -> {len(wide)} mẫu ({secs}s)")
+        if not catalog.empty:
+            print("          đặc tính: " + ", ".join(catalog["column_in_output"].astype(str).unique()))
         label = f"{typ} (FB {fb})"
-        if df.empty:
+        if long.empty:
             summary.append((label, 0, Path("(không có dữ liệu, không tạo file)")))
             continue
         path = out / f"production_{safe_name(typ)}_{fb}_op{operation}.xlsx"
-        summary.append((label, len(df), write_table(df, path, "production")))
-    print_summary(f"Nguồn 2 - Production QM3 op {operation} (chia theo FB)", summary)
+        summary.append((label, len(wide), _write_production(path, wide, long, catalog)))
+    print_summary(f"Nguồn 2 - Production QM3 op {operation} (chia theo FB, số dòng = số mẫu)", summary)
     return parts

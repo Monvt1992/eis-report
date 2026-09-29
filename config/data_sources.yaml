@@ -45,9 +45,16 @@ source2_production:
   # "thin" mặc định. Khi đó bật thick mode + trỏ tới Oracle Instant Client.
   thick_mode: false
   instant_client_dir: null        # vd "C:/oracle/instantclient_19_20"
-  operation: 4020
+  operation: "4020"               # cột VORNR trong QM3 (dạng chữ)
+  # Đổi tên cột đặc tính trong sheet "production" nếu cần. Mặc định tên cột
+  # lấy từ KURZTEXT của QM3, "EIS1"/"Eis 1"/"EIS-1" tự thành "Eis 1".
+  # Khoá có thể là MERKNR (vd "0010") hoặc KURZTEXT. Ví dụ:
+  #   characteristic_names:
+  #     "0010": "Eis 1"
+  #     "Einschnürung 2": "Eis 2"
+  characteristic_names: {}
   query_file: "sql/source2_production_qm3.sql"
-  discover_query_file: "sql/source2_discover_qm3.sql"
+  discover_query_file: "sql/source2_discover_qm3.sql"   # dùng cho --discover
   subdir: "source2_production"
 
 # ---------------------------------------------------------------- Nguồn 3

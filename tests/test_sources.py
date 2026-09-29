@@ -97,29 +97,54 @@ def test_source1_sql_compiles_with_expanding_in_list():
     assert "IN (:materials_1, :materials_2)" in compiled_sql  # mỗi mã Mix 1 tham số
 
 
-def test_source2_calls_once_per_fb_with_operation(cfg):
+def _fake_long(material):
+    """Giả lập kết quả dạng dài của sql/source2_production_qm3.sql."""
+    if material == "0320800410":
+        return pd.DataFrame(columns=["PRUEFLOS", "OPERATION", "MERKNR", "KURZTEXT", "VERWMERKM", "PROBENR",
+                                     "STUECKNR", "MESSWERT", "BEWERTUNG", "MASCHINE", "MEASURE_TIME",
+                                     "SAMPLE_TIME", "CHARGE", "CHARG", "SOLLWERT", "TOL_LOW", "TOL_HIGH", "UNIT"])
+    rows = []
+    t = dt.datetime(2026, 9, 7, 8, 0)
+    for merk, name, vals in [("0010", "EIS1", [0.1, 0.3, 0.5]), ("0020", "Eis 2", [-3, -4, -5]), ("0030", "Dicke", [1.0, 1.0, 1.0])]:
+        for i, v in enumerate(vals, start=1):
+            rows.append({"PRUEFLOS": "130000901346", "OPERATION": "4020", "MERKNR": merk, "KURZTEXT": name,
+                         "VERWMERKM": "X", "PROBENR": "000312", "STUECKNR": i, "MESSWERT": v, "BEWERTUNG": "A",
+                         "MASCHINE": "M1", "MEASURE_TIME": t + dt.timedelta(seconds=i), "SAMPLE_TIME": t,
+                         "CHARGE": "260907A001", "CHARG": None, "SOLLWERT": None, "TOL_LOW": None,
+                         "TOL_HIGH": None, "UNIT": "UM"})
+    return pd.DataFrame(rows)
+
+
+def test_source2_calls_once_per_fb_and_pivots(cfg):
     calls = []
 
     def fake_runner(sql, params):
         calls.append(params)
-        if params["material"] == "0320800410":
-            return pd.DataFrame(columns=["MEETMOMENT", "CHARGE", "Eis 1"])
-        return pd.DataFrame(
-            {"MEETMOMENT": [dt.datetime(2026, 9, 7, 8)], "CHARGE": ["260907A001"], "Eis 1": [0.5]}
-        )
+        return _fake_long(params["material"])
 
+    cfg["source2_production"]["characteristic_names"] = {"Dicke": "Thickness"}
     parts = fetch_source2(cfg, runner=fake_runner)
     assert [c["material"] for c in calls] == ["0320800353", "0320800410"]
-    assert all(c["operation"] == 4020 for c in calls)
-    assert parts["0320800353"]["CW"].iloc[0] == 37
+    assert all(c["operation"] == "4020" for c in calls)  # VORNR là CHAR -> truyền chuỗi
+    wide = parts["0320800353"]
+    assert len(wide) == 1  # 1 mẫu
+    row = wide.iloc[0]
+    assert row["CHARGE"] == "260907A001" and row["CW"] == 37
+    assert row["Eis 1"] == pytest.approx(0.3) and row["Eis 2"] == pytest.approx(-4)
+    assert row["Thickness"] == pytest.approx(1.0)
+    assert list(wide.columns[:4]) == ["Type", "FB", "MEETMOMENT", "CHARGE"]
     out = Path(cfg["output_dir"]) / "s2"
-    assert (out / "production_24-6_0320800353_op4020.xlsx").exists()
+    book = pd.read_excel(out / "production_24-6_0320800353_op4020.xlsx", sheet_name=None)
+    assert set(book) == {"production", "characteristics", "long_values"}
+    assert len(book["long_values"]) == 9
     assert not list(out.glob("*0320800410*"))  # FB không có dữ liệu -> không tạo file
 
 
-def test_source2_template_refuses_unfilled_placeholders():
-    with pytest.raises(ValueError, match="EIS1_COL"):
-        load_query(ROOT / "sql/source2_production_qm3.sql")
+def test_source2_real_sql_has_no_placeholders_and_expected_binds():
+    import re as _re
+
+    q = load_query(ROOT / "sql/source2_production_qm3.sql")
+    assert set(_re.findall(r":([A-Za-z_]\w*)", q)) == {"date_from", "date_to", "material", "operation"}
 
 
 def test_source2_load_query_ignores_comments_and_semicolon(cfg):

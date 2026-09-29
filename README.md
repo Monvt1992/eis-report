@@ -85,11 +85,21 @@ python scripts/fetch_source2_production.py              # nguồn 2: lấy dữ 
 python scripts/fetch_all_sources.py              # hoặc chạy cả 3
 ```
 
-**Lần đầu chạy nguồn 2:** file `sql/source2_production_qm3.sql` còn các chỗ
-`<...>` (tên bảng/cột QM3) cần điền. Lệnh `--discover` tạo file
-`data/raw/source2_production/_qm3_schema_discovery.xlsx`, sheet
-`table_ranking` xếp hạng các bảng/view có cột giống MEETMOMENT / CHARGE /
-OPERATION / EIS / MATERIAL — dùng file đó để điền SQL. Nếu Oracle báo lỗi
+**Nguồn 2 lấy dữ liệu thế nào:** query các bảng giao tiếp SAP QM trong QM3
+(`QAISE` = từng giá trị đo, `QAIPP` = mẫu + CHARGE, `QAIMV` = tên đặc tính),
+lọc `MATNR` = mã FB và `VORNR` = 4020. Mỗi FB ra 1 file Excel 3 sheet:
+
+- `production`: 1 dòng / mẫu — `MEETMOMENT`, `CHARGE`, rồi mỗi đặc tính 1 cột
+  (trung bình các chi tiết trong mẫu), giống `productiondata.xlsx` cũ.
+- `characteristics`: danh mục đặc tính đo ở operation này (MERKNR, KURZTEXT,
+  số giá trị, min/max, dung sai) — dùng để kiểm tra cột nào là Eis 1/2/4/5.
+- `long_values`: từng giá trị đo gốc.
+
+Tên cột lấy từ `KURZTEXT`; dạng `EIS1`/`Eis 1` tự đổi thành `Eis 1`. Nếu QM3
+đặt tên khác, khai báo `characteristic_names` trong `config/data_sources.yaml`.
+Nên chạy thử 1 FB, 1 tuần trước:
+`python scripts/fetch_source2_production.py --fb 0320800353 --date-from 2026-09-21`.
+`--discover` vẫn dùng được để dò lại schema QM3 khi cần. Nếu Oracle báo lỗi
 `DPY-3015`, đặt `thick_mode: true` + `instant_client_dir` trong
 `config/data_sources.yaml`.
 

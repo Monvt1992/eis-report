@@ -5,6 +5,21 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-09-29
+
+### Added
+- Nguồn 2 có query thật (`sql/source2_production_qm3.sql`, không còn
+  placeholder), dựa trên kết quả `--discover`: bảng giao tiếp SAP QM trong QM3
+  — `QAISE` (giá trị đo `MESSWERT`), `QAIPP` (mẫu, CHARGE ở cột `USERC1`),
+  `QAIMV` (tên đặc tính `KURZTEXT`). Lọc `TRIM(MATNR)` = FB, `TRIM(VORNR)` =
+  `'4020'`, bỏ bản ghi trùng (QAIPP Q83/Q84, dữ liệu gửi lại).
+- Script xoay dữ liệu dài thành 1 dòng / mẫu (sheet `production`) + sheet
+  `characteristics` và `long_values`; tuỳ chọn `characteristic_names` để đổi
+  tên cột đặc tính.
+
+### Changed
+- `operation` trong config giờ là chuỗi `"4020"` (VORNR là cột CHAR).
+
 ## [0.4.1] - 2026-09-29
 
 ### Fixed
