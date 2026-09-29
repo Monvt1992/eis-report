@@ -1,8 +1,8 @@
 -- Nguồn 1: Mix Result từ SQL Server (DB_DATAMART_SQL)
--- Tham số (script tự truyền vào, không sửa tay):
---   :date_from   datetime, bao gồm
---   :date_to     datetime, không bao gồm
---   :materials   danh sách mã vật liệu Mix lấy từ config/material_mapping.xlsx
+-- Tham số script tự truyền vào (không sửa tay):
+--   date_from = ngày bắt đầu (bao gồm), date_to = ngày kết thúc (không bao gồm),
+--   materials = danh sách mã Mix lấy từ config/material_mapping.xlsx
+-- (Script tự bỏ comment trước khi chạy.)
 -- Cột trả về MatNo được script dùng để chia file theo từng Mix.
 WITH mix_data AS (
     SELECT DISTINCT

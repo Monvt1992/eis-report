@@ -9,7 +9,7 @@ from typing import Any, Callable, Dict, Optional
 import pandas as pd
 
 from ..cw import cw_from_mixno
-from .common import year_from_mixno_prefix, output_dir, print_summary, resolve_date_range, safe_name, write_table
+from .common import strip_sql_comments, year_from_mixno_prefix, output_dir, print_summary, resolve_date_range, safe_name, write_table
 from .mapping import load_material_mapping, normalize_material
 
 SOURCE_KEY = "source1_mix_result"
@@ -81,7 +81,9 @@ def fetch_source1(
     scfg = cfg[SOURCE_KEY]
     mapping = load_material_mapping(cfg)
     start, end = resolve_date_range(cfg, date_from, date_to)
-    sql = Path(scfg.get("query_file", "sql/source1_mix_result.sql")).read_text(encoding="utf-8")
+    sql = strip_sql_comments(
+        Path(scfg.get("query_file", "sql/source1_mix_result.sql")).read_text(encoding="utf-8")
+    )
     materials = [m for m in mapping["Mix"] if m]
 
     print(f"[Nguồn 1] SQL Server {scfg['server']} / {scfg['database']}")

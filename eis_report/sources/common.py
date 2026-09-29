@@ -107,3 +107,18 @@ def year_from_mixno_prefix(series: pd.Series) -> pd.Series:
         return 2000 + 10 * (ord(text[0]) - ord("A")) + int(text[1])
 
     return series.map(_parse).astype("Int64")
+
+
+def strip_sql_comments(sql: str) -> str:
+    """Bỏ comment `-- ...` (cả dòng lẫn cuối dòng) và dấu ';' cuối.
+
+    Bắt buộc trước khi chạy: SQLAlchemy/oracledb vẫn coi `:ten` nằm trong
+    comment là tham số -> truyền trùng tham số (lỗi COUNT field incorrect).
+    Không xử lý `--` nằm trong chuỗi '...' (các file SQL của tool không có).
+    """
+    lines = []
+    for line in sql.splitlines():
+        code = line.split("--", 1)[0].rstrip()
+        if code.strip():
+            lines.append(code)
+    return "\n".join(lines).strip().rstrip(";").strip()

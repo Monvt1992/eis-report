@@ -147,3 +147,54 @@ def test_clean_sdc():
     assert df["MixCW"].iloc[0] == 36 and df["MixYear"].iloc[0] == 2026
     assert df["MixYear"].iloc[1] == 2019  # B952 -> 2019, không phải 2029
     assert "SDC OK" not in df.columns
+
+
+def test_strip_sql_comments_removes_bind_names_in_comments():
+    from eis_report.sources.common import strip_sql_comments
+
+    sql = "-- :date_from here\nSELECT 1 -- :materials\nFROM t WHERE a = :x;\n"
+    assert strip_sql_comments(sql) == "SELECT 1\nFROM t WHERE a = :x"
+
+
+def test_source1_sql_sent_to_server_has_one_marker_per_param():
+    """Lỗi thật v0.4.0 trên máy: comment chứa :date_from... làm tham số bị nhân đôi."""
+    from sqlalchemy import bindparam, text
+    from sqlalchemy.dialects import mssql
+
+    from eis_report.sources.common import strip_sql_comments
+
+    raw = "-- :date_from :date_to :materials\n" + (ROOT / "sql/source1_mix_result.sql").read_text(encoding="utf-8")
+    stmt = text(strip_sql_comments(raw)).bindparams(bindparam("materials", expanding=True))
+    stmt = stmt.bindparams(materials=["m"] * 6, date_from=dt.datetime(2026, 1, 1), date_to=dt.datetime(2026, 9, 29))
+    compiled = stmt.compile(dialect=mssql.dialect(), compile_kwargs={"render_postcompile": True})
+    assert len(compiled.construct_params()) == 8
+    assert str(compiled).count(":") == 8
+
+
+def test_discover_schema_ranks_and_samples(cfg, tmp_path, monkeypatch):
+    from eis_report.sources.source2_production import discover_schema
+
+    monkeypatch.chdir(ROOT)  # để đọc được sql/source2_discover_synonyms.sql
+    cfg["output_dir"] = str(tmp_path / "raw")
+    cfg["source2_production"]["discover_query_file"] = str(ROOT / "sql/source2_discover_qm3.sql")
+    cols = pd.DataFrame(
+        {
+            "OWNER": ["QM3"] * 5 + ["QM3"],
+            "TABLE_NAME": ["MEETDATA"] * 5 + ["HG_HISTORY"],
+            "COLUMN_NAME": ["MEETMOMENT", "CHARGE", "BEWERKING", "KENMERK", "WAARDE", "COILCHARGE"],
+            "DATA_TYPE": ["DATE", "VARCHAR2", "NUMBER", "VARCHAR2", "NUMBER", "VARCHAR2"],
+            "COLUMN_ID": [1, 2, 3, 4, 5, 1],
+        }
+    )
+
+    def fake_runner(sql, params):
+        if "all_tab_columns" in sql:
+            return cols
+        if "all_synonyms" in sql:
+            return pd.DataFrame(columns=["OWNER", "SYNONYM_NAME", "TABLE_OWNER", "TABLE_NAME", "DB_LINK"])
+        return pd.DataFrame({"A": [1, 2], "B": [b"\x00", None]})
+
+    path = discover_schema(cfg, runner=fake_runner)
+    book = pd.read_excel(path, sheet_name=None)
+    assert book["table_ranking"]["TABLE_NAME"].iloc[0] == "MEETDATA"
+    assert {"all_columns", "synonyms", "s_MEETDATA", "s_HG_HISTORY"} <= set(book)

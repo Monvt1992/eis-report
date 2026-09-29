@@ -8,11 +8,10 @@
 -- -> ra file data/raw/source2_production/_qm3_schema_discovery.xlsx liệt kê
 --    các bảng/view có cột kiểu MEETMOMENT / CHARGE / OPERATION / EIS / MATERIAL.
 --
--- Tham số (script tự truyền vào, không sửa tay):
---   :date_from   datetime, bao gồm
---   :date_to     datetime, không bao gồm
---   :material    1 mã FB (script chạy lần lượt từng FB trong material_mapping)
---   :operation   4020
+-- Tham số script tự truyền vào (không sửa tay):
+--   date_from (bao gồm), date_to (không bao gồm),
+--   material = 1 mã FB (chạy lần lượt từng FB trong material_mapping),
+--   operation = 4020
 -- Giữ nguyên alias cột đầu ra (MEETMOMENT, CHARGE, "Eis 1"...) để khớp với
 -- phần tạo report hiện có (Task 1 đọc đúng các tên này).
 SELECT

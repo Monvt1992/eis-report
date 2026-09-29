@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, Optional
 import pandas as pd
 import yaml
 
-from .common import output_dir, print_summary, resolve_date_range, safe_name, write_table
+from .common import strip_sql_comments, output_dir, print_summary, resolve_date_range, safe_name, write_table
 from .mapping import load_material_mapping
 
 SOURCE_KEY = "source2_production"
@@ -69,9 +69,7 @@ def make_oracle_runner(scfg: Dict[str, Any]) -> QueryRunner:
 
 
 def load_query(path: Path) -> str:
-    sql = Path(path).read_text(encoding="utf-8")
-    # bỏ comment dòng để kiểm tra placeholder + tránh lỗi ORA-00911 do ';'
-    body = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--"))
+    body = strip_sql_comments(Path(path).read_text(encoding="utf-8"))
     left = sorted(set(_PLACEHOLDER_RE.findall(body)))
     if left:
         raise ValueError(
@@ -79,41 +77,103 @@ def load_query(path: Path) -> str:
             f"-> Chạy `python scripts/fetch_source2_production.py --discover` để dò "
             f"tên bảng/cột trong QM3, rồi sửa file SQL này."
         )
-    return body.strip().rstrip(";")
+    return body
 
 
-def discover_schema(cfg: Dict[str, Any], runner: Optional[QueryRunner] = None) -> Path:
+# Từ khoá (Anh / Hà Lan / Đức) để chấm điểm bảng nghi chứa dữ liệu đo.
+# Dữ liệu QM3 có thể lưu dạng "dài": mỗi dòng = 1 đặc tính + 1 giá trị, nên
+# ngoài tên cột Eis còn tìm cột kiểu WAARDE/VALUE/KENMERK.
+KEYWORD_GROUPS = {
+    "time": r"MEETMOMENT|MOMENT|TIJD|DATUM|DATE|TIME|ZEIT",
+    "charge": r"CHARGE|BATCH|LOT",
+    "operation": r"OPERA|BEWERK|STAP|STEP|ARBEITSGANG|AG_?NR|OPNR",
+    "measure": r"EIS|WAARDE|VALUE|MEETW|MESSW|KENMERK|MERKMAL|CHARACT|RESULT",
+    "material": r"MATERI|ARTIKEL|SACHN|PART|PRODUCT|TYPE|FB",
+}
+
+
+def score_tables(cols: pd.DataFrame) -> pd.DataFrame:
+    rank = cols.groupby(["OWNER", "TABLE_NAME"])["COLUMN_NAME"].apply(list).reset_index()
+    for key, pat in KEYWORD_GROUPS.items():
+        rank[f"has_{key}"] = rank["COLUMN_NAME"].map(
+            lambda names, p=pat: any(re.search(p, str(n)) for n in names)
+        )
+    flag_cols = [f"has_{k}" for k in KEYWORD_GROUPS]
+    rank["score"] = rank[flag_cols].sum(axis=1)
+    rank["n_columns"] = rank["COLUMN_NAME"].map(len)
+    rank["all_columns"] = rank.pop("COLUMN_NAME").map(", ".join)
+    return rank.sort_values(["score", "n_columns"], ascending=[False, False]).reset_index(drop=True)
+
+
+def discover_schema(
+    cfg: Dict[str, Any],
+    runner: Optional[QueryRunner] = None,
+    sample_tables: int = 15,
+    sample_rows: int = 20,
+) -> Path:
+    """Dò toàn bộ bảng/view/synonym user QM3R đọc được + lấy vài dòng mẫu.
+
+    Chỉ đọc metadata và tối đa `sample_rows` dòng mỗi bảng.
+    """
     scfg = cfg[SOURCE_KEY]
-    sql = Path(scfg.get("discover_query_file", "sql/source2_discover_qm3.sql")).read_text(encoding="utf-8")
-    sql = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--")).strip().rstrip(";")
+    sql = strip_sql_comments(
+        Path(scfg.get("discover_query_file", "sql/source2_discover_qm3.sql")).read_text(encoding="utf-8")
+    )
     runner = runner or make_oracle_runner(scfg)
     cols = runner(sql, {})
     cols.columns = [c.upper() for c in cols.columns]
+    rank = score_tables(cols)
 
-    # Xếp hạng bảng: bảng nào có đủ nhóm cột (thời gian đo / charge / operation /
-    # eis / vật liệu) thì nhiều khả năng là bảng cần tìm.
-    groups = {
-        "has_meetmoment": r"MEETMOMENT",
-        "has_charge": r"CHARGE",
-        "has_operation": r"OPERA|BEWERK",
-        "has_eis": r"EIS",
-        "has_material": r"MATERI|ARTIKEL|SACHNR|PARTNO",
-    }
-    rank = cols.groupby(["OWNER", "TABLE_NAME"])["COLUMN_NAME"].apply(list).reset_index()
-    for key, pat in groups.items():
-        rank[key] = rank["COLUMN_NAME"].map(lambda names, p=pat: any(re.search(p, n) for n in names))
-    rank["score"] = rank[list(groups)].sum(axis=1)
-    rank["matched_columns"] = rank.pop("COLUMN_NAME").map(", ".join)
-    rank = rank.sort_values(["score", "OWNER", "TABLE_NAME"], ascending=[False, True, True])
+    sheets: Dict[str, pd.DataFrame] = {"table_ranking": rank, "all_columns": cols}
+
+    syn_sql = strip_sql_comments(Path("sql/source2_discover_synonyms.sql").read_text(encoding="utf-8"))
+    try:
+        syn = runner(syn_sql, {})
+        sheets["synonyms"] = syn
+        print(f"[Nguồn 2] {len(syn)} synonym trỏ tới bảng ngoài schema hệ thống")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[Nguồn 2] Không đọc được synonym: {exc}")
+
+    samples = []
+    for _, row in rank.head(sample_tables).iterrows():
+        name = f'"{row["OWNER"]}"."{row["TABLE_NAME"]}"'
+        try:
+            df = runner(f"SELECT * FROM {name} WHERE ROWNUM <= {int(sample_rows)}", {})
+            samples.append((row["TABLE_NAME"], df))
+            print(f"[Nguồn 2] Mẫu {name}: {len(df)} dòng, {len(df.columns)} cột")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[Nguồn 2] Không đọc được mẫu {name}: {exc}")
 
     path = output_dir(cfg, SOURCE_KEY) / "_qm3_schema_discovery.xlsx"
     path.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(path) as xw:
-        rank.to_excel(xw, sheet_name="table_ranking", index=False)
-        cols.to_excel(xw, sheet_name="columns", index=False)
-    print(f"[Nguồn 2] Tìm thấy {len(cols)} cột trong {len(rank)} bảng/view -> {path}")
-    print(rank.head(15).to_string(index=False))
+        for sheet, df in sheets.items():
+            df.to_excel(xw, sheet_name=sheet, index=False)
+        used = set(sheets)
+        for table, df in samples:
+            sheet = ("s_" + table)[:31]
+            i = 2
+            while sheet in used:
+                sheet = f"s{i}_{table}"[:31]
+                i += 1
+            used.add(sheet)
+            _excel_safe(df).to_excel(xw, sheet_name=sheet, index=False)
+
+    print(f"\n[Nguồn 2] {len(cols)} cột trong {len(rank)} bảng/view -> {path}")
+    show = ["OWNER", "TABLE_NAME", "score", "n_columns"] + [f"has_{k}" for k in KEYWORD_GROUPS]
+    print(rank[show].head(20).to_string(index=False))
     return path
+
+
+def _excel_safe(df: pd.DataFrame) -> pd.DataFrame:
+    """LOB/bytes/timezone không ghi được ra Excel -> đổi sang chuỗi."""
+    df = df.copy()
+    for c in df.columns:
+        if df[c].dtype == object:
+            df[c] = df[c].map(lambda v: v if v is None or isinstance(v, (str, int, float)) else str(v)[:500])
+        elif isinstance(df[c].dtype, pd.DatetimeTZDtype):
+            df[c] = df[c].dt.tz_localize(None)
+    return df
 
 
 def fetch_source2(

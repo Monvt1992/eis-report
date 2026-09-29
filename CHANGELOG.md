@@ -5,6 +5,22 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-09-29
+
+### Fixed
+- Nguồn 1: lỗi lệch số tham số khi chạy thật trên SQL Server (16 tham số được
+  gửi cho 8 chỗ nhận). Nguyên nhân: comment đầu file SQL có ghi `:date_from`,
+  `:date_to`, `:materials` và SQLAlchemy coi đó cũng là tham số. Giờ script bỏ
+  toàn bộ comment trước khi gửi query (áp dụng cho cả nguồn 2), comment trong
+  file SQL cũng không còn dấu `:`.
+
+### Changed
+- Nguồn 2 `--discover` dò rộng hơn vì lần chạy đầu không thấy bảng nào có
+  MEETMOMENT/Eis: lấy toàn bộ cột mọi bảng/view QM3R đọc được, thêm sheet
+  `synonyms` (bảng ở schema khác), chấm điểm theo từ khoá Anh/Hà Lan/Đức
+  (MOMENT, TIJD, WAARDE, KENMERK, BEWERK...) và lấy 20 dòng mẫu của 15 bảng
+  điểm cao nhất (sheet `s_<tên bảng>`).
+
 ## [0.4.0] - 2026-09-29
 
 ### Added
