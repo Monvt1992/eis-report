@@ -26,8 +26,9 @@ def _apply_style(style_cfg: Dict[str, Any]) -> None:
     # Windows) isn't installed on this machine.
     plt.rcParams["font.family"] = "sans-serif"
     plt.rcParams["font.sans-serif"] = [
-        style_cfg.get("font_family", "Calibri"), "DejaVu Sans", "Arial", "Helvetica",
+        style_cfg.get("font_family", "Calibri"), "Arial", "DejaVu Sans", "Helvetica",
     ]
+    plt.rcParams["axes.unicode_minus"] = False  # dấu "-" ASCII, không cần font dự phòng
     plt.rcParams["axes.titlesize"] = 16
     plt.rcParams["axes.labelsize"] = 12
     plt.rcParams["figure.dpi"] = style_cfg.get("dpi", 200)
@@ -376,7 +377,7 @@ def timeseries_sdc(
         split = None
 
     ax.scatter(data[date_col], data[value_col], s=6, color=POINT_COLOR, alpha=0.7, lw=0,
-               label=f"{value_col} (từng mix)", zorder=2)
+               label=f"{value_col} (per mix)", zorder=2)
     ax.plot(data[date_col], data["_ma"], color=MA_COLOR, linewidth=2, label=f"Moving avg ({ma_window})", zorder=5)
 
     if limits_by_year:
@@ -421,10 +422,13 @@ def timeseries_sdc(
     ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=1)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
+    # Legend gắn dưới trục (ax.legend), chữ chỉ ASCII: trên Windows, trộn Calibri
+    # với font dự phòng cho ký tự tiếng Việt từng làm mất chữ trong legend.
     handles, labels = ax.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 4), fontsize=9,
-               frameon=False, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    ax.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, -0.1),
+              ncol=min(len(labels), 4), fontsize=10, frameon=False,
+              handletextpad=0.5, columnspacing=1.8)
+    fig.tight_layout()
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

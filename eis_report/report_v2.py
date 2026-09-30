@@ -105,7 +105,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                     skipped.append(f"{typ} Task1 {m}")
                     continue
                 out = charts.boxplot_by_cw(
-                    prod, value_col=m, cw_col="CW", title=f"{typ} – {m} by CW {year} (production, op 4020)",
+                    prod, value_col=m, cw_col="CW", title=f"{typ} - {m} by CW {year} (production, op 4020)",
                     milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task1_{safe_name(m)}.png",
                 )
                 builder.add_chart_slide(out, f"{typ} – Task 1: {m} by CW (production {year})", **heading_kw)
@@ -122,7 +122,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                     continue
                 lim = datasets.limits_for(limits, typ, m).get(year)
                 out = charts.boxplot_by_cw(
-                    cur, value_col=m, cw_col="MixCW", title=f"{typ} – {m} by CW {year} (mix result)",
+                    cur, value_col=m, cw_col="MixCW", title=f"{typ} - {m} by CW {year} (mix result)",
                     milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task2_{m}.png", limits=lim,
                 )
                 builder.add_chart_slide(out, f"{typ} – Task 2: {m} by CW (mix {year})", **heading_kw)
@@ -139,7 +139,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                     continue
                 out = charts.timeseries_sdc(
                     ts, date_col="MixCreateTime", value_col=m,
-                    title=f"{typ} – {m} {t3_from.year}–nay (mix result + SDC)",
+                    title=f"{typ} - {m} {t3_from.year}-Now (mix result + SDC)",
                     milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task3_{m}.png",
                     ma_window=int(rcfg["task3"].get("moving_average_window", 100)),
                     limits_by_year=datasets.limits_for(limits, typ, m),

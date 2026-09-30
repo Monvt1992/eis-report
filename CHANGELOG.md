@@ -5,6 +5,16 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-09-30
+
+### Fixed
+- Task 3: chữ trong legend bị mất trên Windows (chỉ còn marker, sót 1 ký tự
+  "ừ" của "(từng mix)") do matplotlib trộn Calibri với font dự phòng cho ký
+  tự tiếng Việt. Chữ trong chart giờ chỉ dùng ASCII ("per mix", "2022-Now",
+  dấu trừ "-" thường), legend gắn dưới trục (`ax.legend`), font dự phòng thứ
+  2 là Arial. Đã kiểm tra: 0 cảnh báo thiếu glyph kể cả với font tối giản.
+  Tiêu đề slide trong PPTX vẫn tiếng Việt (PowerPoint hiển thị bình thường).
+
 ## [0.6.1] - 2026-09-30
 
 ### Fixed
