@@ -62,11 +62,23 @@ class HistoryStore:
                 st[k] = dt.datetime.fromisoformat(st[k])
         return st
 
-    def coverage(self) -> Optional[Window]:
+    def _recorded(self) -> Optional[Window]:
         st = self.state()
         if st.get("covered_from") and st.get("covered_to") and self.load_exists():
             return st["covered_from"], st["covered_to"]
         return None
+
+    def coverage(self) -> Optional[Window]:
+        """Khoảng đã query xong, dùng để lên kế hoạch query lần sau.
+
+        Lịch sử RỖNG (query không ra dòng nào) được coi như chưa từng query ->
+        lần sau query lại toàn bộ, tránh trường hợp mã sai / lỗi tạm thời làm
+        "đánh dấu đã có" cả khoảng thời gian dù không có dữ liệu.
+        """
+        cov = self._recorded()
+        if cov is None or int(self.state().get("rows", 0)) == 0:
+            return None
+        return cov
 
     def load_exists(self) -> bool:
         return any(p.exists() for p in self._data_paths())
@@ -116,7 +128,7 @@ class HistoryStore:
         """
         old = self.load()
         merged = self.merge(old, new)
-        cov = self.coverage()
+        cov = self._recorded()  # giữ cả các đoạn rỗng đã query trong lần chạy này
         covered = window if cov is None else (min(cov[0], window[0]), max(cov[1], window[1]))
         self._save(merged, covered)
         return merged, len(merged) - len(old)

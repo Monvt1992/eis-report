@@ -5,6 +5,21 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-09-30
+
+### Fixed
+- Lịch sử: lần query ra 0 dòng vẫn bị ghi "đã có dữ liệu 2022 -> nay", khiến
+  các lần sau chỉ query 2 ngày cuối. Giờ lịch sử rỗng được coi như chưa query
+  -> lần sau query lại toàn bộ (áp dụng cho cả nguồn 1 và 2). Các đoạn rỗng ở
+  đầu (chưa sản xuất) vẫn được tính khi về sau có dữ liệu.
+
+### Added
+- `python scripts/fetch_source1_mix.py --probe`: liệt kê mã vật liệu
+  (`ElementNEMaterialNumber`) có trong `MSE1_MixResult_Info` kèm số mix, và
+  đánh dấu mã nào khớp cột Mix / FB của mapping
+  (`data/raw/source1_mix_result/_probe_materials.xlsx`).
+- Cảnh báo khi 1 mã Mix không có dòng nào trong toàn bộ khoảng thời gian.
+
 ## [0.6.0] - 2026-09-30
 
 Hoàn thiện theo lưu đồ dự án: fetch -> join SDC -> Task 1/2/3 -> PPTX.

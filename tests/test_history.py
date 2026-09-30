@@ -164,3 +164,47 @@ def test_source2_incremental(cfg):
     assert len(wide) == 90 and wide["CHARGE"].is_unique  # 1/1..31/3
     assert wide["Eis 1"].eq(2.0).all()  # trung bình 3 chi tiết, không bị nhân đôi do overlap
     assert (Path(cfg["history"]["dir"]) / "source2_production" / "0320800353_op4020.state.json").exists()
+
+
+def test_empty_result_does_not_mark_range_as_done(tmp_path):
+    """Lỗi thật trên máy: query ra 0 dòng vẫn bị ghi 'đã có 2022 -> nay'."""
+    st = HistoryStore(tmp_path, "x", ["k"])
+    st.add(pd.DataFrame(columns=["k"]), (D(2022, 1, 1), D(2026, 9, 30)))
+    assert st.coverage() is None  # lần sau phải query lại toàn bộ
+    assert plan_windows(st.coverage(), D(2022, 1, 1), D(2026, 9, 30), 2 * DAY, MONTH)[0][0] == D(2022, 1, 1)
+
+
+def test_empty_early_chunks_then_data_keeps_full_coverage(tmp_path):
+    st = HistoryStore(tmp_path, "x", ["k"])
+    st.add(pd.DataFrame(columns=["k"]), (D(2022, 1, 1), D(2022, 2, 1)))   # tháng đầu chưa sản xuất
+    st.add(pd.DataFrame({"k": [1]}), (D(2022, 2, 1), D(2022, 3, 1)))
+    assert st.coverage() == (D(2022, 1, 1), D(2022, 3, 1))
+
+
+def test_source1_rerun_after_empty_first_run_queries_everything(cfg):
+    calls = []
+
+    def empty(sql, p):
+        calls.append(p["date_from"])
+        return pd.DataFrame(columns=["MatNo", "MixNo", "MixCreateTime", "WtAvgEis2"])
+
+    fetch_source1(cfg, runner=empty)
+    first = len(calls)
+    calls.clear()
+    fetch_source1(cfg, runner=_mix_runner(_mix_db(), calls))
+    assert calls[0][0] == D(2026, 1, 1) and len(calls) == first  # query lại từ đầu, không chỉ 2 ngày cuối
+
+
+def test_probe_marks_mapping_matches(cfg, capsys):
+    from eis_report.sources.source1_mix import probe_source1
+
+    def fake(sql, p):
+        assert "GROUP BY" in sql and set(p) == {"date_from"}
+        return pd.DataFrame({"MatNo": ["320800353", "0320800451"], "n_mix": [10, 900],
+                             "first_mix": [D(2026, 1, 2)] * 2, "last_mix": [D(2026, 9, 29)] * 2,
+                             "example_mixno": ["C601-501", "C601-502"]})
+
+    df = probe_source1(cfg, runner=fake)
+    assert df.set_index("MatNo").loc["0320800353", "match_mapping"] == "FB của 24/6"
+    out = capsys.readouterr().out
+    assert "Mix trong mapping không thấy trong bảng: 24/6 (Mix 0320800360)" in out

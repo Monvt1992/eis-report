@@ -49,7 +49,9 @@ def make_sqlserver_runner(scfg: Dict[str, Any]) -> QueryRunner:
     engine = build_engine(scfg)
 
     def _run(sql: str, params: Dict[str, Any]) -> pd.DataFrame:
-        stmt = text(sql).bindparams(bindparam("materials", expanding=True))
+        stmt = text(sql)
+        if ":materials" in sql:
+            stmt = stmt.bindparams(bindparam("materials", expanding=True))
         with engine.connect() as conn:
             return pd.read_sql(stmt, conn, params=params)
 
@@ -130,6 +132,9 @@ def fetch_source1(
         append_run_log(hist_dir, SOURCE_KEY, f"Mix {mix} ({typ}): {'FULL, ' if full else ''}"
                        f"{len(windows)} đoạn query, +{total_added} dòng mới")
         hist = store.load()
+        if hist.empty:
+            print(f"          ! Mix {mix} ({typ}): KHÔNG có dòng nào từ {start:%Y-%m-%d}. Kiểm tra mã Mix "
+                  f"trong mapping: chạy `python scripts/fetch_source1_mix.py --probe`")
         if not hist.empty:
             t = pd.to_datetime(hist["MixCreateTime"], errors="coerce")
             frames.append(hist.loc[(t >= start) & (t < end)])
@@ -155,3 +160,34 @@ def fetch_source1(
     summary.append(("TẤT CẢ", len(df), all_path))
     print_summary("Nguồn 1 - Mix Result (chia theo Mix)", summary)
     return parts
+
+
+def probe_source1(cfg: Dict[str, Any], date_from: Optional[str] = None,
+                  runner: Optional[QueryRunner] = None) -> pd.DataFrame:
+    """Liệt kê mã vật liệu (ElementNEMaterialNumber) có trong MSE1_MixResult_Info
+    và đánh dấu mã nào khớp cột Mix / FB của mapping. Chỉ đọc số lượng."""
+    scfg = cfg[SOURCE_KEY]
+    mapping = load_material_mapping(cfg)
+    start, _ = resolve_date_range(cfg, date_from, None, source_key=SOURCE_KEY)
+    sql = strip_sql_comments(Path(scfg.get("probe_query_file", "sql/source1_probe.sql")).read_text(encoding="utf-8"))
+    runner = runner or make_sqlserver_runner(scfg)
+    df = runner(sql, {"date_from": start})
+    df["MatNo"] = df["MatNo"].map(normalize_material)
+    by_mix = dict(zip(mapping["Mix"], mapping["Type"]))
+    by_fb = dict(zip(mapping["FB"], mapping["Type"]))
+    df["match_mapping"] = df["MatNo"].map(
+        lambda m: f"Mix của {by_mix[m]}" if m in by_mix else (f"FB của {by_fb[m]}" if m in by_fb else ""))
+    path = output_dir(cfg, SOURCE_KEY) / "_probe_materials.xlsx"
+    write_table(df, path, "materials")
+    pd.set_option("display.width", 200)
+    print(f"[Nguồn 1] Mã vật liệu trong MSE1_MixResult_Info từ {start:%Y-%m-%d} (top 30 / {len(df)}):")
+    print(df.head(30).to_string(index=False))
+    hits = df[df["match_mapping"] != ""]
+    print(f"\n[Nguồn 1] Khớp mapping: {len(hits)} mã" + (":" if len(hits) else " -> mã trong mapping KHÔNG có trong bảng này"))
+    if len(hits):
+        print(hits.to_string(index=False))
+    missing = [f"{t} (Mix {m})" for m, t in by_mix.items() if m not in set(df["MatNo"])]
+    if missing:
+        print(f"[Nguồn 1] Mix trong mapping không thấy trong bảng: {', '.join(missing)}")
+    print(f"-> Chi tiết: {path}")
+    return df
