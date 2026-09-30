@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as _dt
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import matplotlib
 
@@ -83,9 +83,11 @@ def boxplot_by_cw(
     milestone_cfg: Dict[str, Any],
     style_cfg: Dict[str, Any],
     out_path: str | Path,
+    limits: Optional[Tuple[Optional[float], Optional[float]]] = None,
 ) -> Path:
     """Boxplot of `value_col` grouped by CW, with a mean-trend line and a
     before/after 4M-implementation split at `milestone_cfg['cw']`.
+    `limits` = (LTL, UTL): vẽ đường giới hạn ngang (None = không có).
     """
     _apply_style(style_cfg)
 
@@ -134,6 +136,9 @@ def boxplot_by_cw(
         label="Trend (mean)",
         zorder=4,
     )
+
+    if limits:
+        _draw_limit_lines(ax, 0.5, len(cws) + 0.5, limits)
 
     # Milestone vertical line + red title (centered on the line).
     ax.axvline(split_x, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=5)
@@ -291,6 +296,135 @@ def timeseries_with_ma(
         ax.tick_params(axis="x", rotation=45)
         ax.legend(loc="upper left", fontsize=9)
         ax.set_title(title, fontweight="bold")
+
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=style_cfg.get("dpi", 200), bbox_inches="tight", pad_inches=0.08)
+    plt.close(fig)
+    return out_path
+
+
+# --------------------------------------------------------------------------
+# v0.6.0: giới hạn LTL/UTL + timeseries có marker SDC (Task 3)
+# --------------------------------------------------------------------------
+LIMIT_COLOR = "#52514e"
+MA_COLOR = "#2a78d6"
+POINT_COLOR = "#b4b2a9"
+# (cột cờ, nhãn, màu, marker) — màu theo bảng categorical đã kiểm tra CVD;
+# mỗi loại có hình marker riêng để không phụ thuộc chỉ vào màu.
+SDC_MARKERS = [
+    ("SDC_element", "SDC element breakage", "#eb6834", "X"),
+    ("SDC_facet_loop", "SDC facet/loop breakage", "#1baf7a", "D"),
+    ("SDC_slip", "SDC slip", "#eda100", "^"),
+    ("SDC_other", "SDC other failure", "#e87ba4", "s"),
+]
+
+
+def _draw_limit_lines(ax, x0, x1, limits, label: bool = True) -> None:
+    ltl, utl = limits
+    for val, name in ((ltl, "LTL"), (utl, "UTL")):
+        if val is None:
+            continue
+        ax.hlines(val, x0, x1, colors=LIMIT_COLOR, linestyles=(0, (6, 3)), linewidth=1.2, zorder=4)
+        if label:
+            ax.annotate(f"{name} {val:g}", xy=(x1, val), xytext=(4, 0), textcoords="offset points",
+                        va="center", ha="left", fontsize=9, color=LIMIT_COLOR, annotation_clip=False)
+
+
+def milestone_date(milestone_cfg: Dict[str, Any]) -> Optional[pd.Timestamp]:
+    """Ngày bắt đầu mốc 4M: `date` nếu có, không thì thứ Hai của CW `cw` năm `year`."""
+    if milestone_cfg.get("date"):
+        return pd.Timestamp(milestone_cfg["date"])
+    if milestone_cfg.get("year"):
+        return pd.Timestamp(_dt.date.fromisocalendar(int(milestone_cfg["year"]), int(milestone_cfg.get("cw", 37)), 1))
+    return None
+
+
+def timeseries_sdc(
+    df: pd.DataFrame,
+    date_col: str,
+    value_col: str,
+    title: str,
+    milestone_cfg: Dict[str, Any],
+    style_cfg: Dict[str, Any],
+    out_path: str | Path,
+    ma_window: int = 100,
+    limits_by_year: Optional[Dict[int, Tuple[Optional[float], Optional[float]]]] = None,
+    show_sdc: bool = True,
+    show_sdc_ok: bool = True,
+) -> Optional[Path]:
+    """Timeseries nhiều năm: điểm từng mix + moving average + mốc 4M +
+    LTL/UTL theo năm + marker cho từng loại kết quả SDC."""
+    _apply_style(style_cfg)
+    data = df.copy()
+    data[date_col] = pd.to_datetime(data[date_col], errors="coerce")
+    data = data.dropna(subset=[date_col, value_col]).sort_values(date_col).reset_index(drop=True)
+    if data.empty:
+        return None
+    data["_ma"] = data[value_col].rolling(window=ma_window, min_periods=max(1, ma_window // 5)).mean()
+
+    fig, ax = plt.subplots(
+        figsize=(style_cfg.get("figure_width_in", 13.0), style_cfg.get("figure_height_in", 6.5))
+    )
+    x_min, x_max = data[date_col].min(), data[date_col].max()
+
+    split = milestone_date(milestone_cfg)
+    if split is not None and x_min < split <= x_max:
+        ax.axvspan(x_min, split, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0, lw=0)
+        ax.axvspan(split, x_max, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0, lw=0)
+    else:
+        split = None
+
+    ax.scatter(data[date_col], data[value_col], s=6, color=POINT_COLOR, alpha=0.7, lw=0,
+               label=f"{value_col} (từng mix)", zorder=2)
+    ax.plot(data[date_col], data["_ma"], color=MA_COLOR, linewidth=2, label=f"Moving avg ({ma_window})", zorder=5)
+
+    if limits_by_year:
+        first = True
+        for year in sorted(limits_by_year):
+            a = max(pd.Timestamp(year, 1, 1), x_min)
+            b = min(pd.Timestamp(year + 1, 1, 1), x_max)
+            if a >= b:
+                continue
+            is_last = year == max(y for y in limits_by_year if pd.Timestamp(y, 1, 1) <= x_max)
+            _draw_limit_lines(ax, a, b, limits_by_year[year], label=is_last)
+            if first:
+                ax.plot([], [], color=LIMIT_COLOR, linestyle=(0, (6, 3)), linewidth=1.2, label="LTL / UTL")
+                first = False
+
+    if show_sdc:
+        if show_sdc_ok and "SDC_ok" in data.columns:
+            fail = data["SDC_fail"] if "SDC_fail" in data.columns else False
+            ok = data[data["SDC_ok"] & ~fail]
+            if not ok.empty:
+                ax.scatter(ok[date_col], ok[value_col], s=36, facecolors="none", edgecolors="#008300",
+                           linewidths=1.2, marker="o", label=f"SDC OK ({len(ok)})", zorder=6)
+        for col, label, color, marker in SDC_MARKERS:
+            if col not in data.columns:
+                continue
+            hit = data[data[col]]
+            if hit.empty:
+                continue
+            ax.scatter(hit[date_col], hit[value_col], s=64, color=color, marker=marker,
+                       edgecolors="#0b0b0b", linewidths=0.6, label=f"{label} ({len(hit)})", zorder=7)
+
+    if split is not None:
+        ax.axvline(split, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=8)
+        ax.annotate(f"{milestone_cfg.get('title', '4M Implement')} (CW{int(milestone_cfg.get('cw', 37))}/{split.year})",
+                    xy=(split, 1.0), xycoords=("data", "axes fraction"), xytext=(0, 4),
+                    textcoords="offset points", ha="center", va="bottom", fontsize=11,
+                    fontweight="bold", color=milestone_cfg.get("title_color", "#C00000"))
+
+    ax.set_xlim(x_min, x_max)
+    ax.set_ylabel(value_col)
+    ax.set_title(title, fontweight="bold", pad=22)
+    ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=1)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    handles, labels = ax.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 4), fontsize=9,
+               frameon=False, bbox_to_anchor=(0.5, -0.02))
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

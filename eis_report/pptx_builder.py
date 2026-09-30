@@ -37,6 +37,15 @@ class PptxReportBuilder:
         self.chart_layout = layouts[6] if len(layouts) > 6 else layouts[-1]
         self.title_layout = layouts[0]
 
+    def remove_existing_slides(self) -> int:
+        """Xoá các slide có sẵn trong template (giữ layout/theme)."""
+        sld_ids = self.prs.slides._sldIdLst
+        n = len(sld_ids)
+        for sld_id in list(sld_ids):
+            self.prs.part.drop_rel(sld_id.rId)
+            sld_ids.remove(sld_id)
+        return n
+
     def add_title_slide(self, title: str, subtitle: str = "") -> None:
         slide = self.prs.slides.add_slide(self.title_layout)
         if slide.shapes.title is not None:

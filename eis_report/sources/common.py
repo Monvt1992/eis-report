@@ -22,9 +22,11 @@ def load_sources_config(path: str | Path = DEFAULT_SOURCES_CONFIG) -> Dict[str, 
         return yaml.safe_load(fh) or {}
 
 
-def _parse_date(value: Any) -> Optional[dt.datetime]:
+def _parse_date(value: Any, now: Optional[dt.datetime] = None) -> Optional[dt.datetime]:
     if value in (None, ""):
         return None
+    if isinstance(value, str) and value.strip().lower() == "current_year":
+        return dt.datetime((now or dt.datetime.now()).year, 1, 1)
     if isinstance(value, dt.datetime):
         return value
     if isinstance(value, dt.date):
@@ -37,16 +39,23 @@ def resolve_date_range(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     now: Optional[dt.datetime] = None,
+    source_key: Optional[str] = None,
 ) -> Tuple[dt.datetime, dt.datetime]:
     """Trả về (from bao gồm, to không bao gồm).
 
-    Mặc định lấy từ config `date_range`; tham số dòng lệnh được ưu tiên.
+    Thứ tự ưu tiên cho ngày bắt đầu: tham số dòng lệnh > `date_from` riêng của
+    nguồn (`cfg[source_key]["date_from"]`) > `date_range.date_from` chung.
+    Giá trị "current_year" = 1/1 năm hiện tại.
     `date_to` để trống -> thời điểm hiện tại (lấy trọn tới lúc chạy).
     `date_to` dạng ngày (không có giờ) -> tính trọn cả ngày đó.
     """
     rng = cfg.get("date_range", {}) or {}
-    start = _parse_date(date_from) or _parse_date(rng.get("date_from")) or dt.datetime(
-        (now or dt.datetime.now()).year, 1, 1
+    src = (cfg.get(source_key) or {}) if source_key else {}
+    start = (
+        _parse_date(date_from, now)
+        or _parse_date(src.get("date_from"), now)
+        or _parse_date(rng.get("date_from"), now)
+        or dt.datetime((now or dt.datetime.now()).year, 1, 1)
     )
     raw_end = date_to if date_to not in (None, "") else rng.get("date_to")
     end = _parse_date(raw_end)

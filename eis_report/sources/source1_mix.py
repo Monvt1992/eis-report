@@ -10,7 +10,8 @@ import pandas as pd
 
 from ..cw import cw_from_mixno
 from .common import strip_sql_comments, year_from_mixno_prefix, output_dir, print_summary, resolve_date_range, safe_name, write_table
-from .history import HistoryStore, fmt_window, history_settings, plan_windows
+from .history import HistoryStore, append_run_log, fmt_window, history_settings, plan_windows
+from .sdc_join import join_mix_sdc, load_sdc_summary
 from .mapping import load_material_mapping, normalize_material
 
 SOURCE_KEY = "source1_mix_result"
@@ -89,7 +90,7 @@ def fetch_source1(
     """
     scfg = cfg[SOURCE_KEY]
     mapping = load_material_mapping(cfg)
-    start, end = resolve_date_range(cfg, date_from, date_to)
+    start, end = resolve_date_range(cfg, date_from, date_to, source_key=SOURCE_KEY)
     sql = strip_sql_comments(
         Path(scfg.get("query_file", "sql/source1_mix_result.sql")).read_text(encoding="utf-8")
     )
@@ -116,14 +117,18 @@ def fetch_source1(
         windows = plan_windows(cov, start, end, overlap, chunk)
         have = f"lịch sử {fmt_window(cov)}" if cov else "chưa có lịch sử"
         print(f"[Nguồn 1] Mix {mix} ({typ}): {have}; cần query {len(windows)} đoạn")
+        total_added = 0
         for w in windows:
             t0 = dt.datetime.now()
             new = get_runner()(sql, {"date_from": w[0], "date_to": w[1], "materials": [mix]})
             if not new.empty:  # chỉ lưu đúng mã Mix này vào lịch sử của nó
                 new = new.loc[new["MatNo"].map(normalize_material) == mix]
             _, added = store.add(new, w)
+            total_added += added
             print(f"          {fmt_window(w)}: {len(new)} dòng (+{added} mới) "
                   f"({(dt.datetime.now() - t0).seconds}s)")
+        append_run_log(hist_dir, SOURCE_KEY, f"Mix {mix} ({typ}): {'FULL, ' if full else ''}"
+                       f"{len(windows)} đoạn query, +{total_added} dòng mới")
         hist = store.load()
         if not hist.empty:
             t = pd.to_datetime(hist["MixCreateTime"], errors="coerce")
@@ -131,6 +136,11 @@ def fetch_source1(
 
     raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=KEY_COLUMNS)
     df = enrich(raw, mapping) if not raw.empty else raw
+    if not df.empty:  # ghép kết quả SDC (nguồn 3) theo MixNo
+        sdc = load_sdc_summary(cfg)
+        df = join_mix_sdc(df, sdc)
+        print(f"[Nguồn 1] Ghép SDC: {int((df['SDC_tests'] > 0).sum())}/{len(df)} mix có kết quả SDC, "
+              f"{int(df['SDC_fail'].sum())} mix có lỗi SDC")
     out = output_dir(cfg, SOURCE_KEY)
     parts = split_by_mix(df, mapping) if not df.empty else {m: df for m in mapping["Mix"]}
     summary = []

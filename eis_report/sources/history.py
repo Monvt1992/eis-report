@@ -169,3 +169,12 @@ def history_settings(cfg: Dict[str, Any]) -> Tuple[Path, dt.timedelta, dt.timede
     overlap = dt.timedelta(days=float(h.get("overlap_days", 2)))
     chunk = dt.timedelta(days=float(h.get("chunk_days", 31)))
     return folder, overlap, chunk
+
+
+def append_run_log(folder: Path, source: str, message: str) -> None:
+    """Ghi 1 dòng vào data/history/_run_log.txt (nhật ký mỗi lần chạy)."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().isoformat(sep=" ", timespec="seconds")
+    with (folder / "_run_log.txt").open("a", encoding="utf-8") as fh:
+        fh.write(f"{stamp}  {source:<20}  {message}\n")

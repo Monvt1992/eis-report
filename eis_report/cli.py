@@ -1,8 +1,16 @@
 """Command-line entry point.
 
-Usage:
-    python main.py --config config/settings.yaml
-    python main.py --demo               # run against the bundled sample data
+Luồng mới (v0.6.0), theo lưu đồ dự án:
+
+    python main.py                      # fetch 3 nguồn (chỉ phần mới) -> join SDC -> chart -> PPTX
+    python main.py --skip-fetch         # chỉ vẽ lại report từ dữ liệu đã có trong data/history
+    python main.py --types 24/6 30/12   # chỉ một số loại hàng
+    python main.py --full               # query lại từ đầu (bỏ lịch sử) rồi vẽ report
+
+Luồng cũ (report từ 3 file Excel có sẵn, trước v0.4):
+
+    python main.py --legacy --config config/settings.yaml
+    python main.py --legacy --demo
 """
 
 from __future__ import annotations
@@ -12,41 +20,91 @@ import sys
 import traceback
 from pathlib import Path
 
-from .config import load_config
-from .pipeline import run
+NEW_CONFIG = "config/data_sources.yaml"
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="EIS boxplot/timeseries -> PPTX report generator")
-    parser.add_argument(
-        "--config", "-c", type=str, default="config/settings.yaml",
-        help="Path to the YAML config file (default: config/settings.yaml)",
-    )
-    parser.add_argument(
-        "--demo", action="store_true",
-        help="Ignore --config and run against the bundled sample_data/ files "
-             "so you can see the report format before pointing at real data.",
-    )
-    args = parser.parse_args(argv)
+def _run_legacy(args: argparse.Namespace) -> int:
+    from .config import load_config
+    from .pipeline import run
 
-    config_path = None if args.demo else args.config
+    config_path = None if args.demo else (args.config or "config/settings.yaml")
     if not args.demo and not Path(config_path).exists():
-        print(
-            f"[!] Config file '{config_path}' not found.\n"
-            f"    Copy config/settings.example.yaml to {config_path} and edit "
-            f"the file paths, or run with --demo to try the sample data first.",
-            file=sys.stderr,
-        )
+        print(f"[!] Không thấy config {config_path}", file=sys.stderr)
         return 2
-
     try:
-        cfg = load_config(config_path)
-        run(cfg)
-    except Exception as exc:  # noqa: BLE001 - top-level CLI error boundary
+        run(load_config(config_path))
+    except Exception as exc:  # noqa: BLE001
         print(f"[!] Failed to generate report: {exc}", file=sys.stderr)
         traceback.print_exc()
         return 1
     return 0
+
+
+def _run_new(args: argparse.Namespace) -> int:
+    from .report_v2 import build_report
+    from .sources.common import load_sources_config
+    from .sources.history import append_run_log, history_settings
+    from .sources.source1_mix import fetch_source1
+    from .sources.source2_production import fetch_source2
+    from .sources.source3_sdc import fetch_source3
+
+    cfg = load_sources_config(args.config or NEW_CONFIG)
+    failed = []
+    if not args.skip_fetch:
+        only_fb = None
+        if args.types:
+            from .sources.mapping import load_material_mapping
+
+            m = load_material_mapping(cfg)
+            only_fb = list(m.loc[m["Type"].isin(args.types), "FB"])
+        jobs = [
+            ("Nguồn 3 (SDC Excel)", lambda: fetch_source3(cfg)),
+            ("Nguồn 1 (Mix Result + SDC)", lambda: fetch_source1(cfg, full=args.full)),
+            ("Nguồn 2 (Production QM3)", lambda: fetch_source2(cfg, full=args.full, only_fb=only_fb or None)),
+        ]
+        for name, job in jobs:
+            print(f"\n########## {name} ##########")
+            try:
+                job()
+            except Exception as e:  # noqa: BLE001 - nguồn lỗi thì vẫn vẽ bằng dữ liệu cũ
+                print(f"✗ {name} lỗi: {type(e).__name__}: {e}\n  -> report dùng dữ liệu đã có trong lịch sử")
+                failed.append(name)
+
+    print("\n########## Report ##########")
+    hist_dir, _, _ = history_settings(cfg)
+    try:
+        pptx = build_report(cfg, types=args.types or None)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[!] Lỗi khi tạo report: {exc}", file=sys.stderr)
+        traceback.print_exc()
+        append_run_log(hist_dir, "report", f"LỖI: {exc}")
+        return 1
+    append_run_log(hist_dir, "report", f"{pptx}" + (f"  (nguồn lỗi: {', '.join(failed)})" if failed else ""))
+    if failed:
+        print(f"\n! Có nguồn lỗi khi fetch: {', '.join(failed)} — report dùng dữ liệu cũ của nguồn đó.")
+        return 3
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # in tiếng Việt trên cmd Windows
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+    parser = argparse.ArgumentParser(description="EIS report: 3 nguồn dữ liệu -> chart -> PPTX",
+                                     formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    parser.add_argument("--config", "-c", default=None,
+                        help=f"file config (mặc định {NEW_CONFIG}; --legacy: config/settings.yaml)")
+    parser.add_argument("--skip-fetch", action="store_true", help="không query DB, chỉ vẽ report từ lịch sử")
+    parser.add_argument("--full", action="store_true", help="bỏ lịch sử, query lại toàn bộ")
+    parser.add_argument("--types", nargs="*", default=None, help="chỉ các loại hàng này, vd 24/6 30/12")
+    parser.add_argument("--legacy", action="store_true", help="chạy luồng report cũ từ 3 file Excel")
+    parser.add_argument("--demo", action="store_true", help="(legacy) chạy với sample_data/")
+    args = parser.parse_args(argv)
+
+    legacy = args.legacy or args.demo or (args.config and Path(args.config).name.startswith("settings"))
+    return _run_legacy(args) if legacy else _run_new(args)
 
 
 if __name__ == "__main__":

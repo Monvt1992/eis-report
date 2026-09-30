@@ -14,7 +14,7 @@ import pandas as pd
 import yaml
 
 from .common import EXCEL_MAX_ROWS, strip_sql_comments, output_dir, print_summary, resolve_date_range, safe_name, write_table
-from .history import HistoryStore, fmt_window, history_settings, plan_windows
+from .history import HistoryStore, append_run_log, fmt_window, history_settings, plan_windows
 from .mapping import load_material_mapping
 
 SOURCE_KEY = "source2_production"
@@ -321,7 +321,7 @@ def fetch_source2(
         mapping = mapping[mapping["FB"].isin(only_fb)].reset_index(drop=True)
         if mapping.empty:
             raise ValueError(f"Không có mã FB nào trong mapping khớp {only_fb}")
-    start, end = resolve_date_range(cfg, date_from, date_to)
+    start, end = resolve_date_range(cfg, date_from, date_to, source_key=SOURCE_KEY)
     sql = load_query(Path(scfg.get("query_file", "sql/source2_production_qm3.sql")))
     operation = str(scfg.get("operation", "4020")).strip()  # VORNR là cột CHAR
     rename = scfg.get("characteristic_names") or {}
@@ -354,14 +354,18 @@ def fetch_source2(
         windows = plan_windows(cov, start, end, overlap, chunk)
         have = f"lịch sử {fmt_window(cov)}" if cov else "chưa có lịch sử"
         print(f"[Nguồn 2] FB {fb} ({typ}): {have}; cần query {len(windows)} đoạn")
+        total_added = 0
         for w in windows:
             t0 = dt.datetime.now()
             new = get_runner()(sql, {"date_from": w[0], "date_to": w[1], "material": fb, "operation": operation})
             new.columns = [str(c).upper() for c in new.columns]
             _, added = store.add(new, w)
+            total_added += added
             print(f"          {fmt_window(w)}: {len(new)} giá trị (+{added} mới) "
                   f"({(dt.datetime.now() - t0).seconds}s)")
 
+        append_run_log(hist_dir, SOURCE_KEY, f"FB {fb} ({typ}) op {operation}: {'FULL, ' if full else ''}"
+                       f"{len(windows)} đoạn query, +{total_added} giá trị mới")
         long = store.load()
         if not long.empty:
             t = pd.to_datetime(long["MEASURE_TIME"], errors="coerce")

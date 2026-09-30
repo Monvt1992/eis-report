@@ -41,6 +41,60 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
+## Chạy nhanh (v0.6.0)
+
+```bash
+conda activate eis-report
+python main.py                   # fetch 3 nguồn (chỉ phần mới) -> join SDC -> chart -> PPTX
+python main.py --skip-fetch      # không query DB, chỉ vẽ lại report từ data/history
+python main.py --types 24/6 30/12
+python main.py --full            # bỏ lịch sử, query lại từ đầu rồi vẽ report
+python main.py --legacy --config config/settings.yaml   # report cũ từ 3 file Excel
+```
+
+Cấu hình tất cả nằm trong `config/data_sources.yaml` (mục `report:` cho phần
+vẽ chart). Report ra `output/EIS_Report_<ngày>.pptx`, ảnh chart theo từng loại
+hàng ở `output/charts/<Type>/`. Nhật ký mỗi lần chạy: `data/history/_run_log.txt`.
+
+### Lưu đồ
+
+```mermaid
+flowchart TD
+    S([Start: python main.py]) --> L2[Log history nguồn 2] & L1[Log history nguồn 1] & X[SDC_result.xlsx<br/>sheet SDC_Result]
+    L2 --> Q2{Đã có lịch sử?}
+    Q2 -- chưa --> F2a[Query QM3 QAISE/QAIPP/QAIMV<br/>từng FB, op 4020<br/>từ 1/1 năm hiện tại]
+    Q2 -- có --> F2b[Query QM3 chỉ phần mới<br/>từ lần trước - 2 ngày]
+    F2a & F2b --> H2[(data/history nguồn 2<br/>+ cập nhật log)]
+    L1 --> Q1{Đã có lịch sử?}
+    Q1 -- chưa --> F1a[Query SQL Server MSE1_MixResult_Info<br/>từng mã Mix, từ 2022]
+    Q1 -- có --> F1b[Query SQL Server chỉ phần mới<br/>từ lần trước - 2 ngày]
+    F1a & F1b --> H1[(data/history nguồn 1<br/>+ cập nhật log)]
+    X --> J[Join SDC theo MixNo]
+    H1 --> J
+    H2 --> P[production_Type_FB.xlsx<br/>Eis 1-5, 1 dòng / mẫu]
+    J --> M[mix_Type_Mix.xlsx + mix_ALL<br/>kèm cột SDC_*]
+    CL[Control_Limit<br/>LTL/UTL theo Type/năm] --> T2 & T3
+    P --> T1[Task 1: boxplot Eis 1-5, 14<br/>theo CW, năm hiện tại]
+    M --> T2[Task 2: boxplot WtAvgEis1-5, 14<br/>theo CW, năm hiện tại]
+    M --> T3[Task 3: timeseries WtAvgEis1-5, 14<br/>2022 -> nay + marker lỗi SDC]
+    T1 & T2 & T3 --> R[PPTX report<br/>mỗi loại hàng 1 phần]
+```
+
+- **Task 1** (production, năm hiện tại): boxplot theo CW cho Eis 1–5 và
+  Eis 14 (= Eis4 + |Eis1| − |Eis2|). Requirement nào loại hàng không đo thì
+  bỏ chart đó.
+- **Task 2** (mix result, năm hiện tại): boxplot theo CW (CW lấy từ MixNo) cho
+  WtAvgEis1–5, 14, kèm đường LTL/UTL nếu sheet `Control_Limit` có.
+- **Task 3** (mix result, 2022 → nay): điểm từng mix, moving average 100 mix,
+  LTL/UTL theo từng năm, marker cho từng loại kết quả SDC (element, facet/loop,
+  slip, other failure — mỗi loại một hình khác nhau; vòng tròn xanh = SDC OK).
+- **Join SDC**: một mix có thể test SDC nhiều lần (PC + Repeat); mix được đánh
+  dấu mọi loại lỗi xuất hiện trong các lần test. Kết quả kiểu "SDC slip/SDC OK"
+  tính là có slip.
+- **Mốc 4M**: `report.milestone` (mặc định CW37/2026).
+- Nguồn nào lỗi khi fetch (mất mạng...), report vẫn vẽ bằng dữ liệu cũ trong
+  lịch sử và báo rõ nguồn nào lỗi.
+
 ## Thu thập dữ liệu từ 3 nguồn (v0.4.0)
 
 Bước này chỉ **lấy dữ liệu về máy** (chưa tạo report). Kết quả nằm trong

@@ -5,6 +5,32 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-09-30
+
+Hoàn thiện theo lưu đồ dự án: fetch -> join SDC -> Task 1/2/3 -> PPTX.
+
+### Added
+- `python main.py` chạy cả chuỗi: fetch 3 nguồn (chỉ phần mới), join SDC, vẽ
+  chart theo từng loại hàng, ghép PPTX. `--skip-fetch`, `--types`, `--full`.
+  Nguồn lỗi khi fetch thì vẫn vẽ report bằng dữ liệu cũ (exit code 3).
+- Join SDC ↔ Mix theo MixNo (`eis_report/sources/sdc_join.py`): cột
+  `SDC_tests`, `SDC_result`, `SDC_frequency`, cờ `SDC_ok/element/facet_loop/
+  slip/other`, `SDC_fail`. File `mix_<Type>_<Mix>.xlsx` giờ có các cột này.
+- Report mới (`eis_report/report_v2.py`, config `report:`): Task 1 boxplot
+  production Eis 1–5 + Eis 14; Task 2 boxplot WtAvgEis1–5, 14 năm hiện tại;
+  Task 3 timeseries 2022→nay, MA 100, marker lỗi SDC; LTL/UTL từ sheet
+  `Control_Limit` (theo Type / biến / năm). Đọc dữ liệu từ `data/history`,
+  không query DB.
+- `date_from` riêng cho từng nguồn + giá trị `"current_year"`: nguồn 1 từ
+  2022-01-01, nguồn 2 từ đầu năm hiện tại.
+- Nhật ký chạy `data/history/_run_log.txt`.
+- `template_keep_slides` (mặc định false): bỏ các slide có sẵn trong
+  template (intro riêng 30-12) khi tạo report nhiều loại hàng.
+
+### Changed
+- Luồng report cũ vẫn chạy được: `python main.py --legacy --config
+  config/settings.yaml` (hoặc `--legacy --demo`).
+
 ## [0.5.0] - 2026-09-29
 
 ### Added
