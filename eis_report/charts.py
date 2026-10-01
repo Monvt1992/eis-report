@@ -76,6 +76,15 @@ def _milestone_split_date(
     return pd.Timestamp(monday)
 
 
+def milestone_enabled(milestone_cfg: Dict[str, Any]) -> bool:
+    """`milestone.enabled: false` -> không vẽ mốc 4M, nền 1 màu (v1.0.0)."""
+    return bool(milestone_cfg.get("enabled", True))
+
+
+def background_color(milestone_cfg: Dict[str, Any]) -> str:
+    return milestone_cfg.get("background_color") or milestone_cfg.get("before_color", "#DCE9F7")
+
+
 def boxplot_by_cw(
     df: pd.DataFrame,
     value_col: str,
@@ -101,17 +110,20 @@ def boxplot_by_cw(
         figsize=(style_cfg.get("figure_width_in", 12.0), style_cfg.get("figure_height_in", 6.0))
     )
 
+    milestone_on = milestone_enabled(milestone_cfg)
     milestone_cw = int(milestone_cfg.get("cw", 37))
-    # Position of the split: midpoint between the last "before" CW and the
-    # first "after" CW (>= milestone_cw counts as "after", matching the
-    # "before CW37 / after CW37+" framing in the brief).
-    before_idx = [i for i, cw in enumerate(cws) if cw < milestone_cw]
-    split_x = (max(before_idx) + 1.5) if before_idx else 0.5
-
-    ax.axvspan(0.5, split_x, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0)
-    ax.axvspan(
-        split_x, len(cws) + 0.5, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0
-    )
+    if milestone_on:
+        # Position of the split: midpoint between the last "before" CW and the
+        # first "after" CW (>= milestone_cw counts as "after", matching the
+        # "before CW37 / after CW37+" framing in the brief).
+        before_idx = [i for i, cw in enumerate(cws) if cw < milestone_cw]
+        split_x = (max(before_idx) + 1.5) if before_idx else 0.5
+        ax.axvspan(0.5, split_x, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0)
+        ax.axvspan(
+            split_x, len(cws) + 0.5, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0
+        )
+    else:  # v1.0.0: không có mốc -> nền 1 màu
+        ax.set_facecolor(background_color(milestone_cfg))
 
     bp = ax.boxplot(
         groups,
@@ -141,19 +153,20 @@ def boxplot_by_cw(
     if limits:
         _draw_limit_lines(ax, 0.5, len(cws) + 0.5, limits)
 
-    # Milestone vertical line + red title (centered on the line).
-    ax.axvline(split_x, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=5)
-    ax.text(
-        split_x,
-        ax.get_ylim()[1],
-        f"{milestone_cfg.get('title', '4M Implement')} (CW{milestone_cw})",
-        color=milestone_cfg.get("title_color", "#C00000"),
-        fontweight="bold",
-        va="bottom",
-        ha="center",
-        rotation=0,
-        fontsize=11,
-    )
+    if milestone_on:
+        # Milestone vertical line + red title (centered on the line).
+        ax.axvline(split_x, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=5)
+        ax.text(
+            split_x,
+            ax.get_ylim()[1],
+            f"{milestone_cfg.get('title', '4M Implement')} (CW{milestone_cw})",
+            color=milestone_cfg.get("title_color", "#C00000"),
+            fontweight="bold",
+            va="bottom",
+            ha="center",
+            rotation=0,
+            fontsize=11,
+        )
 
     ax.set_xticks(positions)
     ax.set_xticklabels([cw_label(cw) for cw in cws], rotation=45, ha="right")
@@ -369,11 +382,14 @@ def timeseries_sdc(
     )
     x_min, x_max = data[date_col].min(), data[date_col].max()
 
-    split = milestone_date(milestone_cfg)
+    split = milestone_date(milestone_cfg) if milestone_enabled(milestone_cfg) else None
+    if split is None:
+        ax.set_facecolor(background_color(milestone_cfg))
     if split is not None and x_min < split <= x_max:
         ax.axvspan(x_min, split, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0, lw=0)
         ax.axvspan(split, x_max, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0, lw=0)
-    else:
+    elif split is not None:
+        ax.set_facecolor(background_color(milestone_cfg))
         split = None
 
     ax.scatter(data[date_col], data[value_col], s=6, color=POINT_COLOR, alpha=0.7, lw=0,
@@ -418,7 +434,7 @@ def timeseries_sdc(
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylabel(value_col)
-    ax.set_title(title, fontweight="bold", pad=22)
+    ax.set_title(title, fontweight="bold", pad=22 if split is not None else 10)
     ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=1)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)

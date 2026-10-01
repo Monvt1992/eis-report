@@ -28,7 +28,8 @@ DEFAULT_REPORT: Dict[str, Any] = {
     "template_keep_slides": False,
     "types": [],
     "current_year": None,
-    "milestone": {"cw": 37, "year": 2026, "title": "4M Implement", "before_color": "#DCE9F7",
+    "milestone": {"enabled": False, "background_color": "#DCE9F7",
+                  "cw": 37, "year": 2026, "title": "4M Implement", "before_color": "#DCE9F7",
                   "after_color": "#DFF3E1", "line_color": "#C00000", "title_color": "#C00000"},
     "task1": {"enabled": True, "metrics": ["Eis 1", "Eis 2", "Eis 3", "Eis 4", "Eis 5", "Eis 14"]},
     "task2": {"enabled": True, "metrics": ["WtAvgEis1", "WtAvgEis2", "WtAvgEis3", "WtAvgEis4", "WtAvgEis5", "WtAvgEis14"]},
@@ -82,10 +83,11 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
         builder.remove_existing_slides()  # slide mẫu trong template (vd intro riêng 30-12)
     builder.add_title_slide(
         "EIS Report",
-        f"{', '.join(mapping['Type'])}  |  tạo ngày {dt.date.today():%d/%m/%Y}  |  "
-        f"mốc {ms.get('title')} CW{ms.get('cw')}/{ms.get('year')}",
+        f"{', '.join(mapping['Type'])}  |  tạo ngày {dt.date.today():%d/%m/%Y}"
+        + (f"  |  mốc {ms.get('title')} CW{ms.get('cw')}/{ms.get('year')}" if charts.milestone_enabled(ms) else ""),
     )
-    heading_kw = dict(milestone_title=ms.get("title"), milestone_color=ms.get("title_color", "#C00000"))
+    heading_kw = (dict(milestone_title=ms.get("title"), milestone_color=ms.get("title_color", "#C00000"))
+                  if charts.milestone_enabled(ms) else {})
     n_charts = 0
     skipped: List[str] = []
 

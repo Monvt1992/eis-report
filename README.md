@@ -41,7 +41,7 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Chạy nhanh (v0.6.0)
+## Chạy nhanh (v1.0.0)
 
 ```bash
 conda activate eis-report
@@ -91,7 +91,9 @@ flowchart TD
 - **Join SDC**: một mix có thể test SDC nhiều lần (PC + Repeat); mix được đánh
   dấu mọi loại lỗi xuất hiện trong các lần test. Kết quả kiểu "SDC slip/SDC OK"
   tính là có slip.
-- **Mốc 4M**: `report.milestone` (mặc định CW37/2026).
+- **Mốc 4M**: từ v1.0.0 mặc định tắt — chart không có đường mốc, nền 1 màu
+  (`report.milestone.background_color`). Bật lại bằng
+  `report.milestone.enabled: true` (CW37/2026, tô nền 2 màu như v0.6.x).
 - Nguồn nào lỗi khi fetch (mất mạng...), report vẫn vẽ bằng dữ liệu cũ trong
   lịch sử và báo rõ nguồn nào lỗi.
 

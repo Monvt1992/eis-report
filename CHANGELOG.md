@@ -5,6 +5,19 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-10-01
+
+Bản chính thức đầu tiên của luồng mới (fetch 3 nguồn -> join SDC -> Task 1/2/3 -> PPTX).
+
+### Changed
+- Bỏ mốc 4M CW37 khỏi mọi chart của report chính: không còn đường đỏ, chữ
+  "4M Implement" và nền 2 màu trước/sau. Nền chart giờ 1 màu
+  (`report.milestone.background_color`, mặc định `#DCE9F7`). Tiêu đề slide và
+  slide mở đầu cũng không còn nhắc mốc.
+- Bật lại mốc như v0.6.x: `report.milestone.enabled: true` trong
+  `config/data_sources.yaml`.
+- Luồng `--legacy` giữ nguyên như cũ (vẫn có mốc CW37).
+
 ## [0.6.2] - 2026-09-30
 
 ### Fixed

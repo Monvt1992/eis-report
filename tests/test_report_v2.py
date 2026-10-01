@@ -152,3 +152,57 @@ def test_cli_skip_fetch_runs_report(cfg, tmp_path, monkeypatch):
     assert main(["--config", str(p), "--skip-fetch"]) == 0
     assert list((tmp_path / "out").glob("r_*.pptx"))
     assert "report" in (Path(cfg["history"]["dir"]) / "_run_log.txt").read_text(encoding="utf-8")
+
+
+def _all_text(pptx_path):
+    from pptx import Presentation
+
+    return " ".join(sh.text_frame.text for s in Presentation(pptx_path).slides
+                    for sh in s.shapes if sh.has_text_frame)
+
+
+def test_v1_default_has_no_milestone(cfg):
+    from eis_report import charts
+    from eis_report.report_v2 import build_report, report_settings
+
+    _seed_history(cfg)
+    assert not charts.milestone_enabled(report_settings(cfg)["milestone"])  # mặc định v1.0.0: tắt
+    text = _all_text(build_report(cfg))
+    assert "4M" not in text and "mốc" not in text
+
+
+def test_milestone_can_be_switched_back_on(cfg):
+    from eis_report.report_v2 import build_report
+
+    _seed_history(cfg)
+    cfg["report"]["milestone"]["enabled"] = True
+    cfg["report"]["task1"] = {"enabled": False}
+    cfg["report"]["task3"] = {"enabled": False}
+    assert "4M Implement" in _all_text(build_report(cfg))
+
+
+def test_background_single_color_when_disabled(tmp_path):
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+
+    from eis_report import charts
+
+    df = pd.DataFrame({"CW": [1, 1, 2, 2, 40, 40], "v": [1.0, 2, 3, 4, 5, 6]})
+    seen = {}
+    orig = plt.Figure.savefig
+
+    def spy(self, *a, **k):
+        ax = self.axes[0]
+        seen["face"] = to_hex(ax.get_facecolor())
+        seen["spans"] = len(ax.patches) - len([p for p in ax.patches if p.get_label() == "_nolegend_"])
+        seen["vlines"] = [l for l in ax.lines if l.get_linestyle() == "--"]
+        return orig(self, *a, **k)
+
+    plt.Figure.savefig = spy
+    try:
+        charts.boxplot_by_cw(df, "v", "CW", "t", {"enabled": False, "background_color": "#dce9f7"},
+                             {"dpi": 30}, tmp_path / "b.png")
+    finally:
+        plt.Figure.savefig = orig
+    assert seen["face"] == "#dce9f7"
+    assert seen["vlines"] == []  # không có đường mốc đỏ

@@ -97,7 +97,12 @@ report:
   template_keep_slides: false  # true = giữ các slide có sẵn trong template (hiện là intro riêng 30-12)
   types: []              # [] = mọi loại trong mapping; vd ["24/6", "30/12"]
   current_year: null     # null = năm hiện tại (Task 1 + Task 2)
-  milestone:             # mốc 4M: đường đỏ + tô nền trước/sau
+  milestone:
+    # v1.0.0: tắt mốc 4M -> không có đường đỏ / chữ "4M Implement", nền chart
+    # 1 màu (background_color). Đặt enabled: true để vẽ lại mốc CW37 như v0.6.x
+    # (tô 2 màu before_color / after_color).
+    enabled: false
+    background_color: "#DCE9F7"
     cw: 37
     year: 2026           # Task 3 (nhiều năm) cần năm để biết vị trí mốc
     title: "4M Implement"
