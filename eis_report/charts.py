@@ -81,6 +81,37 @@ def milestone_enabled(milestone_cfg: Dict[str, Any]) -> bool:
     return bool(milestone_cfg.get("enabled", True))
 
 
+def milestone_items(milestone_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Danh sách mốc cần vẽ: [{date, year, week, label}, ...].
+
+    - `items` có sẵn (Eis milestone: đọc từ config/milestone.xlsx) -> dùng nguyên.
+    - Không có `items` (luồng legacy): 1 mốc từ `cw` / `year` / `title` trong config.
+    - `enabled: false` -> không có mốc nào.
+    """
+    if not milestone_enabled(milestone_cfg):
+        return []
+    if milestone_cfg.get("items") is not None:
+        return list(milestone_cfg["items"])
+    cw = int(milestone_cfg.get("cw", 37))
+    return [{
+        "date": milestone_date(milestone_cfg),
+        "year": milestone_cfg.get("year"),
+        "week": cw,
+        "label": f"{milestone_cfg.get('title', '4M Implement')} (CW{cw})",
+    }]
+
+
+def _band_colors(milestone_cfg: Dict[str, Any]) -> Tuple[str, str]:
+    return milestone_cfg.get("before_color", "#DCE9F7"), milestone_cfg.get("after_color", "#DFF3E1")
+
+
+def _milestone_label(ax, x, label: str, k: int, milestone_cfg: Dict[str, Any], xycoords) -> None:
+    """Chữ mốc phía trên trục; mốc thứ 2, 4... đặt cao hơn 1 dòng để không đè nhau."""
+    ax.annotate(str(label), xy=(x, 1.0), xycoords=xycoords, xytext=(0, 4 + 14 * (k % 2)),
+                textcoords="offset points", ha="center", va="bottom", fontsize=11, fontweight="bold",
+                color=milestone_cfg.get("title_color", "#C00000"), annotation_clip=False)
+
+
 def background_color(milestone_cfg: Dict[str, Any]) -> str:
     return milestone_cfg.get("background_color") or milestone_cfg.get("before_color", "#DCE9F7")
 
@@ -110,19 +141,21 @@ def boxplot_by_cw(
         figsize=(style_cfg.get("figure_width_in", 12.0), style_cfg.get("figure_height_in", 6.0))
     )
 
-    milestone_on = milestone_enabled(milestone_cfg)
-    milestone_cw = int(milestone_cfg.get("cw", 37))
-    if milestone_on:
-        # Position of the split: midpoint between the last "before" CW and the
-        # first "after" CW (>= milestone_cw counts as "after", matching the
-        # "before CW37 / after CW37+" framing in the brief).
-        before_idx = [i for i, cw in enumerate(cws) if cw < milestone_cw]
-        split_x = (max(before_idx) + 1.5) if before_idx else 0.5
-        ax.axvspan(0.5, split_x, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0)
-        ax.axvspan(
-            split_x, len(cws) + 0.5, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0
-        )
-    else:  # v1.0.0: không có mốc -> nền 1 màu
+    # Mốc (milestone): mỗi mốc là 1 đường dọc tại ranh giới giữa CW cuối "trước
+    # mốc" và CW đầu "từ mốc trở đi"; nền đổi màu xen kẽ tại mỗi mốc.
+    items = sorted((it for it in milestone_items(milestone_cfg) if it.get("week") is not None),
+                   key=lambda it: int(it["week"]))
+    splits: List[Tuple[float, str]] = []
+    for it in items:
+        before_idx = [i for i, cw in enumerate(cws) if cw < int(it["week"])]
+        splits.append(((max(before_idx) + 1.5) if before_idx else 0.5, str(it.get("label", ""))))
+    if splits:
+        edges = [0.5] + [x for x, _ in splits] + [len(cws) + 0.5]
+        colors = _band_colors(milestone_cfg)
+        for k in range(len(edges) - 1):
+            if edges[k + 1] > edges[k]:
+                ax.axvspan(edges[k], edges[k + 1], color=colors[k % 2], zorder=0)
+    else:  # không có mốc -> nền 1 màu
         ax.set_facecolor(background_color(milestone_cfg))
 
     bp = ax.boxplot(
@@ -153,26 +186,15 @@ def boxplot_by_cw(
     if limits:
         _draw_limit_lines(ax, 0.5, len(cws) + 0.5, limits)
 
-    if milestone_on:
-        # Milestone vertical line + red title (centered on the line).
+    for k, (split_x, label) in enumerate(splits):
         ax.axvline(split_x, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=5)
-        ax.text(
-            split_x,
-            ax.get_ylim()[1],
-            f"{milestone_cfg.get('title', '4M Implement')} (CW{milestone_cw})",
-            color=milestone_cfg.get("title_color", "#C00000"),
-            fontweight="bold",
-            va="bottom",
-            ha="center",
-            rotation=0,
-            fontsize=11,
-        )
+        _milestone_label(ax, split_x, label, k, milestone_cfg, ("data", "axes fraction"))
 
     ax.set_xticks(positions)
     ax.set_xticklabels([cw_label(cw) for cw in cws], rotation=45, ha="right")
     ax.set_xlim(0.5, len(cws) + 0.5)
     ax.set_ylabel(value_col)
-    ax.set_title(title, fontweight="bold")
+    ax.set_title(title, fontweight="bold", pad=10 + (16 if splits else 0) + (14 if len(splits) > 1 else 0))
     ax.legend(loc="upper left")
     ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=1)
 
@@ -382,15 +404,18 @@ def timeseries_sdc(
     )
     x_min, x_max = data[date_col].min(), data[date_col].max()
 
-    split = milestone_date(milestone_cfg) if milestone_enabled(milestone_cfg) else None
-    if split is None:
+    marks = sorted(
+        ((pd.Timestamp(it["date"]), str(it.get("label", ""))) for it in milestone_items(milestone_cfg)
+         if it.get("date") is not None and x_min < pd.Timestamp(it["date"]) <= x_max),
+        key=lambda m: m[0],
+    )
+    if marks:
+        edges = [x_min] + [d for d, _ in marks] + [x_max]
+        colors = _band_colors(milestone_cfg)
+        for k in range(len(edges) - 1):
+            ax.axvspan(edges[k], edges[k + 1], color=colors[k % 2], zorder=0, lw=0)
+    else:  # không có mốc trong khoảng thời gian -> nền 1 màu
         ax.set_facecolor(background_color(milestone_cfg))
-    if split is not None and x_min < split <= x_max:
-        ax.axvspan(x_min, split, color=milestone_cfg.get("before_color", "#DCE9F7"), zorder=0, lw=0)
-        ax.axvspan(split, x_max, color=milestone_cfg.get("after_color", "#DFF3E1"), zorder=0, lw=0)
-    elif split is not None:
-        ax.set_facecolor(background_color(milestone_cfg))
-        split = None
 
     ax.scatter(data[date_col], data[value_col], s=6, color=POINT_COLOR, alpha=0.7, lw=0,
                label=f"{value_col} (per mix)", zorder=2)
@@ -425,16 +450,13 @@ def timeseries_sdc(
             ax.scatter(hit[date_col], hit[value_col], s=64, color=color, marker=marker,
                        edgecolors="#0b0b0b", linewidths=0.6, label=f"{label} ({len(hit)})", zorder=7)
 
-    if split is not None:
-        ax.axvline(split, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=8)
-        ax.annotate(f"{milestone_cfg.get('title', '4M Implement')} (CW{int(milestone_cfg.get('cw', 37))}/{split.year})",
-                    xy=(split, 1.0), xycoords=("data", "axes fraction"), xytext=(0, 4),
-                    textcoords="offset points", ha="center", va="bottom", fontsize=11,
-                    fontweight="bold", color=milestone_cfg.get("title_color", "#C00000"))
+    for k, (d, label) in enumerate(marks):
+        ax.axvline(d, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=8)
+        _milestone_label(ax, d, label, k, milestone_cfg, ("data", "axes fraction"))
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylabel(value_col)
-    ax.set_title(title, fontweight="bold", pad=22 if split is not None else 10)
+    ax.set_title(title, fontweight="bold", pad=10 + (16 if marks else 0) + (14 if len(marks) > 1 else 0))
     ax.grid(axis="y", linestyle=":", alpha=0.5, zorder=1)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)

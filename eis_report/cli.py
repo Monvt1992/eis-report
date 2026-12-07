@@ -1,8 +1,9 @@
 """Command-line entry point.
 
-Luồng mới (v0.6.0), theo lưu đồ dự án:
+Hai bản dùng chung dữ liệu, chạy độc lập:
 
-    python main.py                      # fetch 3 nguồn (chỉ phần mới) -> join SDC -> chart -> PPTX
+    python main.py                      # Eis report: fetch (chỉ phần mới) -> join SDC -> chart -> PPTX
+    python main_milestone.py            # Eis milestone: như trên + mốc từ config/milestone.xlsx
     python main.py --skip-fetch         # chỉ vẽ lại report từ dữ liệu đã có trong data/history
     python main.py --types 24/6 30/12   # chỉ một số loại hàng
     python main.py --full               # query lại từ đầu (bỏ lịch sử) rồi vẽ report
@@ -41,6 +42,7 @@ def _run_legacy(args: argparse.Namespace) -> int:
 
 
 def _run_new(args: argparse.Namespace) -> int:
+    from . import PRODUCTS
     from .report_v2 import build_report
     from .sources.common import load_sources_config
     from .sources.history import append_run_log, history_settings
@@ -49,6 +51,8 @@ def _run_new(args: argparse.Namespace) -> int:
     from .sources.source3_sdc import fetch_source3
 
     cfg = load_sources_config(args.config or NEW_CONFIG)
+    prod = PRODUCTS[args.product]
+    print(f"===== {prod['name']} v{prod['version']} =====")
     failed = []
     if not args.skip_fetch:
         only_fb = None
@@ -73,20 +77,20 @@ def _run_new(args: argparse.Namespace) -> int:
     print("\n########## Report ##########")
     hist_dir, _, _ = history_settings(cfg)
     try:
-        pptx = build_report(cfg, types=args.types or None)
+        pptx = build_report(cfg, types=args.types or None, product=args.product)
     except Exception as exc:  # noqa: BLE001
         print(f"[!] Lỗi khi tạo report: {exc}", file=sys.stderr)
         traceback.print_exc()
-        append_run_log(hist_dir, "report", f"LỖI: {exc}")
+        append_run_log(hist_dir, prod["name"], f"LỖI: {exc}")
         return 1
-    append_run_log(hist_dir, "report", f"{pptx}" + (f"  (nguồn lỗi: {', '.join(failed)})" if failed else ""))
+    append_run_log(hist_dir, prod["name"], f"v{prod['version']}  {pptx}" + (f"  (nguồn lỗi: {', '.join(failed)})" if failed else ""))
     if failed:
         print(f"\n! Có nguồn lỗi khi fetch: {', '.join(failed)} — report dùng dữ liệu cũ của nguồn đó.")
         return 3
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, product: str = "report") -> int:
     for stream in (sys.stdout, sys.stderr):  # in tiếng Việt trên cmd Windows
         try:
             stream.reconfigure(encoding="utf-8")
@@ -99,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-fetch", action="store_true", help="không query DB, chỉ vẽ report từ lịch sử")
     parser.add_argument("--full", action="store_true", help="bỏ lịch sử, query lại toàn bộ")
     parser.add_argument("--types", nargs="*", default=None, help="chỉ các loại hàng này, vd 24/6 30/12")
+    parser.add_argument("--product", choices=["report", "milestone"], default=product,
+                        help="report = Eis report (không mốc); milestone = Eis milestone (mốc từ config/milestone.xlsx)")
     parser.add_argument("--legacy", action="store_true", help="chạy luồng report cũ từ 3 file Excel")
     parser.add_argument("--demo", action="store_true", help="(legacy) chạy với sample_data/")
     args = parser.parse_args(argv)

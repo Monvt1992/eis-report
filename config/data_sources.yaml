@@ -98,9 +98,10 @@ report:
   types: []              # [] = mọi loại trong mapping; vd ["24/6", "30/12"]
   current_year: null     # null = năm hiện tại (Task 1 + Task 2)
   milestone:
-    # v1.0.0: tắt mốc 4M -> không có đường đỏ / chữ "4M Implement", nền chart
-    # 1 màu (background_color). Đặt enabled: true để vẽ lại mốc CW37 như v0.6.x
-    # (tô 2 màu before_color / after_color).
+    # Eis report (python main.py): không có mốc, nền chart 1 màu (background_color).
+    # Bản có mốc là Eis milestone (python main_milestone.py) - xem mục
+    # `milestone_report:` cuối file; mốc lấy từ config/milestone.xlsx.
+    # Các màu dưới đây (before/after/line/title) dùng chung cho Eis milestone.
     enabled: false
     background_color: "#DCE9F7"
     cw: 37
@@ -134,3 +135,21 @@ report:
     box_color: "#4472C4"
     trend_color: "#ED7D31"
     font_family: "Calibri"
+
+# ================================================================ EIS MILESTONE
+# python main_milestone.py : giống Eis report nhưng chart có mốc thay đổi.
+# Dùng chung dữ liệu (data/history) và mọi cài đặt trong `report:` ở trên; chỉ
+# các mục dưới đây khác. Mốc KHÔNG fix trong code: mỗi dòng của milestone_file
+# là 1 mốc (đường đỏ + chữ "Change content"); nền chart đổi màu xen kẽ
+# before_color / after_color tại mỗi mốc.
+#   Cột: Year | Month | Day | Week | Type | Change content
+#   - Type = loại hàng áp dụng (tên như trong material_mapping, vd 30/12);
+#     nhiều loại ngăn bằng dấu phẩy; để trống hoặc "All" = mọi loại hàng.
+#     Loại hàng không có mốc nào -> chart nền 1 màu, không có đường mốc.
+#   - Task 3 (timeseries) đặt mốc theo ngày Year-Month-Day
+#   - Task 1 + 2 (boxplot theo CW) đặt mốc theo Week, chỉ các mốc của năm đang vẽ
+milestone_report:
+  milestone_file: "config/milestone.xlsx"
+  milestone_sheet: 0                        # sheet đầu tiên (hoặc tên sheet)
+  output_pptx: "output/EIS_Milestone_{date}.pptx"
+  charts_dir: "output/charts_milestone"

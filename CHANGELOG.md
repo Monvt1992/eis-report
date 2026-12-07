@@ -5,6 +5,33 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
 ## [Unreleased]
 
+## Eis milestone [1.0.0] - 2026-10-02
+
+Từ đây repo có 2 bản dùng chung code + dữ liệu (`data/history`), chạy độc lập:
+
+| Bản | Lệnh chạy | Trước đây gọi là | File ra |
+|---|---|---|---|
+| **Eis report v1.0.0** | `python main.py` | Eis report v1.0.0 | `output/EIS_Report_<ngày>.pptx` |
+| **Eis milestone v1.0.0** | `python main_milestone.py` | Eis report v0.6.2 | `output/EIS_Milestone_<ngày>.pptx` |
+
+### Added (Eis milestone)
+- Mốc thay đổi đọc từ `config/milestone.xlsx` (cột Year | Month | Day | Week |
+  Type | Change content), không còn fix CW37 trong code/config. Mỗi dòng = 1 mốc:
+  đường đỏ + chữ `Change content`; nền chart đổi màu xen kẽ tại mỗi mốc.
+  Task 3 đặt mốc theo ngày; Task 1 + 2 đặt theo `Week`, chỉ các mốc thuộc
+  năm đang vẽ. Nhiều mốc gần nhau thì chữ tự so le.
+- Cột `Type`: mốc chỉ vẽ cho loại hàng đó (nhiều loại ngăn bằng dấu phẩy; để
+  trống / "All" = mọi loại hàng). Loại hàng không có mốc -> chart nền 1 màu.
+  Ô `Type` bị Excel tự đổi thành ngày (30/12 -> 30-Dec) được đọc lại đúng tên
+  loại hàng. `Type` không có trong material_mapping thì in cảnh báo.
+- `main_milestone.py` (hoặc `python main.py --product milestone`), mục config
+  `milestone_report:`; chart ra `output/charts_milestone/`.
+- Tên bản + version in ở đầu lúc chạy, trên slide mở đầu và trong
+  `data/history/_run_log.txt`.
+
+### Changed
+- Eis report v1.0.0 không đổi hành vi (không mốc, nền 1 màu).
+
 ## [1.0.0] - 2026-10-01
 
 Bản chính thức đầu tiên của luồng mới (fetch 3 nguồn -> join SDC -> Task 1/2/3 -> PPTX).

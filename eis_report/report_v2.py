@@ -1,4 +1,8 @@
-"""Report v0.6.0: dữ liệu lịch sử -> chart Task 1/2/3 theo từng loại hàng -> PPTX.
+"""Dữ liệu lịch sử -> chart Task 1/2/3 theo từng loại hàng -> PPTX.
+
+Hai bản (product) dùng chung hàm này:
+  - "report"    = Eis report    : không có mốc, nền chart 1 màu
+  - "milestone" = Eis milestone : mốc đọc từ config/milestone.xlsx, nền đổi màu tại mỗi mốc
 
 Với mỗi Type trong config/material_mapping.xlsx:
   Task 1  production (FB, op 4020), năm hiện tại : boxplot theo CW, Eis 1..5, 14
@@ -15,7 +19,8 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 
-from . import charts, datasets
+from . import PRODUCTS, charts, datasets
+from .milestones import applies_to, load_milestones
 from .pptx_builder import PptxReportBuilder
 from .sources.common import safe_name
 from .sources.mapping import load_material_mapping
@@ -48,16 +53,34 @@ def _merge(base: Dict[str, Any], over: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def report_settings(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    return _merge(DEFAULT_REPORT, cfg.get("report") or {})
+# Phần khác biệt của bản Eis milestone so với Eis report; ghi đè bằng mục
+# `milestone_report:` trong config.
+DEFAULT_MILESTONE_REPORT: Dict[str, Any] = {
+    "output_pptx": "output/EIS_Milestone_{date}.pptx",
+    "charts_dir": "output/charts_milestone",
+    "milestone_file": "config/milestone.xlsx",
+    "milestone_sheet": 0,
+}
+
+
+def report_settings(cfg: Dict[str, Any], product: str = "report") -> Dict[str, Any]:
+    r = _merge(DEFAULT_REPORT, cfg.get("report") or {})
+    if product == "milestone":
+        r = _merge(_merge(r, DEFAULT_MILESTONE_REPORT), cfg.get("milestone_report") or {})
+        r["milestone"] = {**r["milestone"], "enabled": True}
+    return r
 
 
 def _has_values(df: pd.DataFrame, col: str) -> bool:
     return col in df.columns and pd.to_numeric(df[col], errors="coerce").notna().any()
 
 
-def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Optional[Path]:
-    rcfg = report_settings(cfg)
+def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None,
+                 product: str = "report") -> Optional[Path]:
+    if product not in PRODUCTS:
+        raise ValueError(f"product phải là một trong {list(PRODUCTS)}")
+    prod_name = f"{PRODUCTS[product]['name']} v{PRODUCTS[product]['version']}"
+    rcfg = report_settings(cfg, product)
     cfg = {**cfg, "report": rcfg}
     mapping = load_material_mapping(cfg)
     wanted = types or rcfg.get("types") or []
@@ -71,7 +94,34 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
         return None
 
     year = int(rcfg.get("current_year") or dt.date.today().year)
-    ms = rcfg["milestone"]
+    ms = dict(rcfg["milestone"])
+    if product == "milestone":  # mốc lấy từ file Excel, không fix trong code/config
+        ms["items"] = load_milestones(rcfg["milestone_file"], rcfg.get("milestone_sheet", 0))
+        print(f"[Report] {prod_name}: {len(ms['items'])} mốc từ {rcfg['milestone_file']}")
+        known = {t.lower() for t in load_material_mapping(cfg)["Type"]}
+        for it in ms["items"]:
+            scope = "mọi loại hàng" if it.get("types") is None else ", ".join(it["types"])
+            print(f"           {it['date']:%Y-%m-%d} (CW{it['week']}) [{scope}]: {it['label']}")
+            unknown_t = [t for t in (it.get("types") or []) if t.lower() not in known]
+            if unknown_t:
+                print(f"           ! Type {unknown_t} không có trong material_mapping -> mốc này không được vẽ cho loại nào")
+    else:
+        print(f"[Report] {prod_name}")
+
+    def ms_for(typ: str, y: Optional[int] = None) -> Dict[str, Any]:
+        """Mốc áp dụng cho 1 loại hàng (cột Type); boxplot theo CW của năm `y`
+        chỉ lấy thêm các mốc thuộc năm đó."""
+        if ms.get("items") is None:
+            return ms
+        its = [it for it in ms["items"] if applies_to(it, typ)]
+        if y is not None:
+            its = [it for it in its if it.get("year") == y]
+        return {**ms, "items": its}
+
+    def ms_text(typ: str) -> str:
+        labels = [str(it["label"]) for it in charts.milestone_items(ms_for(typ))]
+        return ", ".join(labels) if len(labels) <= 2 else f"{len(labels)} mốc thay đổi"
+
     style = rcfg["style"]
     charts_dir = Path(rcfg["charts_dir"])
     limits = datasets.load_control_limits(cfg)
@@ -81,13 +131,18 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
     builder = PptxReportBuilder(rcfg.get("template") or None)
     if not rcfg.get("template_keep_slides", False):
         builder.remove_existing_slides()  # slide mẫu trong template (vd intro riêng 30-12)
+    all_items = charts.milestone_items(ms)
     builder.add_title_slide(
-        "EIS Report",
+        prod_name,
         f"{', '.join(mapping['Type'])}  |  tạo ngày {dt.date.today():%d/%m/%Y}"
-        + (f"  |  mốc {ms.get('title')} CW{ms.get('cw')}/{ms.get('year')}" if charts.milestone_enabled(ms) else ""),
+        + (f"  |  {len(all_items)} mốc thay đổi" if all_items else ""),
     )
-    heading_kw = (dict(milestone_title=ms.get("title"), milestone_color=ms.get("title_color", "#C00000"))
-                  if charts.milestone_enabled(ms) else {})
+    title_color = ms.get("title_color", "#C00000")
+
+    def heading_kw_for(typ: str) -> Dict[str, Any]:
+        text = ms_text(typ)
+        return dict(milestone_title=text, milestone_color=title_color) if text else {}
+
     n_charts = 0
     skipped: List[str] = []
 
@@ -95,7 +150,11 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
         typ, fb, mix = row["Type"], row["FB"], row["Mix"]
         tdir = charts_dir / safe_name(typ)
         print(f"\n[Report] === {typ}  (FB {fb}, Mix {mix}) ===")
-        builder.add_title_slide(f"Loại hàng {typ}", f"FB {fb}  |  Mix {mix}")
+        heading_kw = heading_kw_for(typ)
+        builder.add_title_slide(
+            f"Loại hàng {typ}",
+            f"FB {fb}  |  Mix {mix}" + (f"  |  mốc: {ms_text(typ)}" if ms_text(typ) else ""),
+        )
 
         # ---------------- Task 1: production, năm hiện tại
         if rcfg["task1"].get("enabled", True):
@@ -108,7 +167,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                     continue
                 out = charts.boxplot_by_cw(
                     prod, value_col=m, cw_col="CW", title=f"{typ} - {m} by CW {year} (production, op 4020)",
-                    milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task1_{safe_name(m)}.png",
+                    milestone_cfg=ms_for(typ, year), style_cfg=style, out_path=tdir / f"task1_{safe_name(m)}.png",
                 )
                 builder.add_chart_slide(out, f"{typ} – Task 1: {m} by CW (production {year})", **heading_kw)
                 n_charts += 1
@@ -125,7 +184,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                 lim = datasets.limits_for(limits, typ, m).get(year)
                 out = charts.boxplot_by_cw(
                     cur, value_col=m, cw_col="MixCW", title=f"{typ} - {m} by CW {year} (mix result)",
-                    milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task2_{m}.png", limits=lim,
+                    milestone_cfg=ms_for(typ, year), style_cfg=style, out_path=tdir / f"task2_{m}.png", limits=lim,
                 )
                 builder.add_chart_slide(out, f"{typ} – Task 2: {m} by CW (mix {year})", **heading_kw)
                 n_charts += 1
@@ -142,7 +201,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None) -> Opti
                 out = charts.timeseries_sdc(
                     ts, date_col="MixCreateTime", value_col=m,
                     title=f"{typ} - {m} {t3_from.year}-Now (mix result + SDC)",
-                    milestone_cfg=ms, style_cfg=style, out_path=tdir / f"task3_{m}.png",
+                    milestone_cfg=ms_for(typ), style_cfg=style, out_path=tdir / f"task3_{m}.png",
                     ma_window=int(rcfg["task3"].get("moving_average_window", 100)),
                     limits_by_year=datasets.limits_for(limits, typ, m),
                     show_sdc=bool(rcfg["task3"].get("sdc_markers", True)),

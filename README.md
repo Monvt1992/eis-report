@@ -41,11 +41,40 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-## Chạy nhanh (v1.0.0)
+## Hai bản: Eis report và Eis milestone
+
+Repo này chứa 2 bản dùng chung code, config và dữ liệu (`data/history`), chạy
+độc lập với nhau:
+
+| Bản | Lệnh | Khác nhau | File ra |
+|---|---|---|---|
+| **Eis report v1.0.0** | `python main.py` | chart không có mốc, nền 1 màu | `output/EIS_Report_<ngày>.pptx` |
+| **Eis milestone v1.0.0** | `python main_milestone.py` | chart có mốc thay đổi lấy từ `config/milestone.xlsx` | `output/EIS_Milestone_<ngày>.pptx` |
+
+Chạy bản nào trước cũng được; bản chạy sau chỉ fetch phần dữ liệu mới (thêm
+`--skip-fetch` nếu vừa fetch xong). Mọi tuỳ chọn bên dưới (`--skip-fetch`,
+`--types`, `--full`) dùng được cho cả 2 lệnh.
+
+**File mốc `config/milestone.xlsx`** (Eis milestone): mỗi dòng là 1 mốc.
+
+| Year | Month | Day | Week | Type | Change content |
+|---|---|---|---|---|---|
+| 2026 | 9 | 7 | 37 | 30/12 | 4M Implement (CW37) |
+
+- Thêm mốc = thêm dòng, không cần sửa code.
+- `Type` = loại hàng mà mốc áp dụng, đúng tên trong `config/material_mapping.xlsx`.
+  Nhiều loại: `24/6, 30/12`. Để trống hoặc ghi `All` = mọi loại hàng. Loại
+  hàng không có mốc nào thì chart nền 1 màu, không có đường mốc.
+- Task 3 (timeseries) đặt mốc theo ngày, Task 1 + 2 (boxplot theo CW) đặt theo
+  `Week` và chỉ vẽ mốc của năm đang xem. Nền chart đổi màu tại mỗi mốc.
+- Nên viết `Change content` không dấu để tránh lỗi font trên Windows.
+
+## Chạy nhanh
 
 ```bash
 conda activate eis-report
-python main.py                   # fetch 3 nguồn (chỉ phần mới) -> join SDC -> chart -> PPTX
+python main.py                   # Eis report: fetch (chỉ phần mới) -> join SDC -> chart -> PPTX
+python main_milestone.py         # Eis milestone: như trên + mốc từ config/milestone.xlsx
 python main.py --skip-fetch      # không query DB, chỉ vẽ lại report từ data/history
 python main.py --types 24/6 30/12
 python main.py --full            # bỏ lịch sử, query lại từ đầu rồi vẽ report
