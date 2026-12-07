@@ -41,6 +41,30 @@ def _run_legacy(args: argparse.Namespace) -> int:
     return 0
 
 
+def ask_use_special(args: argparse.Namespace, cfg: dict) -> bool:
+    """Hỏi có đọc thêm dữ liệu special không. --special / --no-special bỏ qua câu hỏi.
+
+    Không có người trả lời (chạy theo lịch, chuyển hướng input) -> mặc định "không".
+    """
+    if args.special is not None:
+        return bool(args.special)
+    sp_file = (((cfg.get("report") or {}).get("task3") or {}).get("special_points") or {}).get(
+        "file", "config/special.xlsx")
+    if not sys.stdin or not sys.stdin.isatty():
+        print(f"(Không hỏi được -> không đọc dữ liệu special. Dùng --special để đọc {sp_file}.)")
+        return False
+    while True:
+        try:
+            ans = input(f"Đọc thêm dữ liệu special từ {sp_file}? [y/N]: ").strip().lower()
+        except EOFError:
+            return False
+        if ans in ("", "n", "no", "k", "khong", "không"):
+            return False
+        if ans in ("y", "yes", "c", "co", "có"):
+            return True
+        print("  Gõ y (có) hoặc n (không), Enter = không.")
+
+
 def _run_new(args: argparse.Namespace) -> int:
     from . import PRODUCTS
     from .report_v2 import build_report
@@ -53,6 +77,7 @@ def _run_new(args: argparse.Namespace) -> int:
     cfg = load_sources_config(args.config or NEW_CONFIG)
     prod = PRODUCTS[args.product]
     print(f"===== {prod['name']} v{prod['version']} =====")
+    use_special = ask_use_special(args, cfg)  # hỏi trước khi fetch để phần sau chạy không cần ai trông
     failed = []
     if not args.skip_fetch:
         only_fb = None
@@ -77,7 +102,7 @@ def _run_new(args: argparse.Namespace) -> int:
     print("\n########## Report ##########")
     hist_dir, _, _ = history_settings(cfg)
     try:
-        pptx = build_report(cfg, types=args.types or None, product=args.product)
+        pptx = build_report(cfg, types=args.types or None, product=args.product, use_special=use_special)
     except Exception as exc:  # noqa: BLE001
         print(f"[!] Lỗi khi tạo report: {exc}", file=sys.stderr)
         traceback.print_exc()
@@ -105,6 +130,11 @@ def main(argv: list[str] | None = None, product: str = "report") -> int:
     parser.add_argument("--types", nargs="*", default=None, help="chỉ các loại hàng này, vd 24/6 30/12")
     parser.add_argument("--product", choices=["report", "milestone"], default=product,
                         help="report = Eis report (không mốc); milestone = Eis milestone (mốc từ config/milestone.xlsx)")
+    sp = parser.add_mutually_exclusive_group()
+    sp.add_argument("--special", dest="special", action="store_true", default=None,
+                    help="đọc thêm dữ liệu special (config/special.xlsx), không hỏi")
+    sp.add_argument("--no-special", dest="special", action="store_false",
+                    help="không đọc dữ liệu special, không hỏi")
     parser.add_argument("--legacy", action="store_true", help="chạy luồng report cũ từ 3 file Excel")
     parser.add_argument("--demo", action="store_true", help="(legacy) chạy với sample_data/")
     args = parser.parse_args(argv)

@@ -3,6 +3,24 @@
 Định dạng dựa trên [Keep a Changelog](https://keepachangelog.com/), versioning
 theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 
+## Eis report [1.1.0] + Eis milestone [1.1.0] - 2026-12-07
+
+### Added
+- Dữ liệu special (vd mix thử nghiệm TKS) trên timeseries Task 3, đọc từ
+  `config/special.xlsx` — cấu trúc giống `config/milestone.xlsx`:
+  Year | Month | Day | Week | Type | MixNo | WtAvEis1..6 | WtAvEis14 | Status.
+  WtAvEis14 để trống thì tự tính = WtAvEis4 + |WtAvEis1| - |WtAvEis2|.
+- Cột Status: OK = ngôi sao xanh dương, NOK = ngôi sao đỏ, trống = ngôi sao
+  đen (giá trị khác: cảnh báo + vẽ như trống). Không ghi chữ trên chart, chỉ
+  có mục "Special OK / Special NOK / Special" trong legend. Điểm special chỉ
+  vẽ cho đúng loại hàng ở cột Type, không tính vào moving average, không vào
+  boxplot / file Excel.
+- `main.py` và `main_milestone.py` hỏi ngay khi chạy: "Đọc thêm dữ liệu special
+  từ config/special.xlsx? [y/N]". Không (Enter) = vẽ như bình thường.
+  `--special` / `--no-special` để khỏi hỏi; chạy không có người trả lời (theo
+  lịch) = không đọc.
+- Config `report.task3.special_points` (file / sheet).
+
 ## [Unreleased]
 
 ## Eis milestone [1.0.0] - 2026-10-02

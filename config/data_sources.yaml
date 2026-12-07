@@ -124,6 +124,10 @@ report:
     moving_average_window: 100
     sdc_markers: true    # marker cho element / facet-loop / slip / other failure
     sdc_ok_markers: true # vòng tròn xanh cho mix test SDC OK
+    special_points:      # dữ liệu special (vd mix thử nghiệm TKS) - main.py / main_milestone.py
+      file: "config/special.xlsx"   # sẽ HỎI có đọc file này không (--special / --no-special để khỏi hỏi)
+      sheet: 0                      # Year|Month|Day|Week|Type|MixNo|WtAvEis1..6|WtAvEis14|Status
+                                    # Status: OK = sao xanh dương, NOK = sao đỏ, trống = sao đen
   control_limits:        # đường LTL/UTL theo loại hàng / biến / năm (Task 2 + 3)
     enabled: true
     file: "data/SDC_result.xlsx"

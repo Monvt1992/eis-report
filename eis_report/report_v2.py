@@ -21,6 +21,7 @@ import pandas as pd
 
 from . import PRODUCTS, charts, datasets
 from .milestones import applies_to, load_milestones
+from .special_points import load_special_points, points_for
 from .pptx_builder import PptxReportBuilder
 from .sources.common import safe_name
 from .sources.mapping import load_material_mapping
@@ -39,7 +40,9 @@ DEFAULT_REPORT: Dict[str, Any] = {
     "task1": {"enabled": True, "metrics": ["Eis 1", "Eis 2", "Eis 3", "Eis 4", "Eis 5", "Eis 14"]},
     "task2": {"enabled": True, "metrics": ["WtAvgEis1", "WtAvgEis2", "WtAvgEis3", "WtAvgEis4", "WtAvgEis5", "WtAvgEis14"]},
     "task3": {"enabled": True, "metrics": ["WtAvgEis1", "WtAvgEis2", "WtAvgEis3", "WtAvgEis4", "WtAvgEis5", "WtAvgEis14"],
-              "date_from": "2022-01-01", "moving_average_window": 100, "sdc_markers": True, "sdc_ok_markers": True},
+              "date_from": "2022-01-01", "moving_average_window": 100, "sdc_markers": True, "sdc_ok_markers": True,
+              # Dữ liệu special: chỉ đọc khi lần chạy chọn "có" (main.py / main_milestone.py hỏi)
+              "special_points": {"file": "config/special.xlsx", "sheet": 0}},
     "control_limits": {"enabled": True, "file": "data/SDC_result.xlsx", "sheet": "Control_Limit"},
     "style": {"figure_width_in": 13.0, "figure_height_in": 6.5, "dpi": 150, "box_color": "#4472C4",
               "trend_color": "#ED7D31", "font_family": "Calibri"},
@@ -76,7 +79,8 @@ def _has_values(df: pd.DataFrame, col: str) -> bool:
 
 
 def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None,
-                 product: str = "report") -> Optional[Path]:
+                 product: str = "report", use_special: bool = False) -> Optional[Path]:
+    """`use_special=True`: vẽ thêm dữ liệu special (config/special.xlsx) trên Task 3."""
     if product not in PRODUCTS:
         raise ValueError(f"product phải là một trong {list(PRODUCTS)}")
     prod_name = f"{PRODUCTS[product]['name']} v{PRODUCTS[product]['version']}"
@@ -127,6 +131,21 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None,
     limits = datasets.load_control_limits(cfg)
     sdc = load_sdc_summary(cfg)
     t3_from = pd.Timestamp(rcfg["task3"].get("date_from") or "2022-01-01")
+    specials = pd.DataFrame()
+    spcfg = rcfg["task3"].get("special_points") or {}
+    sp_file = spcfg.get("file") or "config/special.xlsx"
+    if use_special:
+        try:
+            specials = load_special_points(sp_file, spcfg.get("sheet", 0))
+            known = {t.lower() for t in load_material_mapping(cfg)["Type"]}
+            print(f"[Report] Dữ liệu special (Task 3): {len(specials)} mix từ {sp_file}")
+            for _, r in specials.iterrows():
+                warn = "" if r["Type"].lower() in known else "  ! Type không có trong material_mapping"
+                print(f"           {r['Date']:%Y-%m-%d} {r['Type']} {r['MixNo']} [{r['Status'] or 'trống'}]{warn}")
+        except FileNotFoundError:
+            print(f"[Report] ! Không có {sp_file} -> vẽ như bình thường, không có dữ liệu special")
+    else:
+        print("[Report] Không đọc dữ liệu special")
 
     builder = PptxReportBuilder(rcfg.get("template") or None)
     if not rcfg.get("template_keep_slides", False):
@@ -206,6 +225,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None,
                     limits_by_year=datasets.limits_for(limits, typ, m),
                     show_sdc=bool(rcfg["task3"].get("sdc_markers", True)),
                     show_sdc_ok=bool(rcfg["task3"].get("sdc_ok_markers", True)),
+                    special_points=points_for(specials, typ),
                 )
                 if out:
                     builder.add_chart_slide(out, f"{typ} – Task 3: {m} timeseries", **heading_kw)

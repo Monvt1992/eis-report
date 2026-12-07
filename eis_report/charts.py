@@ -344,6 +344,12 @@ def timeseries_with_ma(
 # v0.6.0: giới hạn LTL/UTL + timeseries có marker SDC (Task 3)
 # --------------------------------------------------------------------------
 LIMIT_COLOR = "#52514e"
+# Điểm special (config/special.xlsx) theo cột Status: (màu ngôi sao, tên trong legend)
+SPECIAL_STYLES = {
+    "OK": ("#0b3fbf", "Special OK"),     # xanh dương
+    "NOK": ("#d00000", "Special NOK"),   # đỏ
+    "": ("#0b0b0b", "Special"),          # trống -> đen
+}
 MA_COLOR = "#2a78d6"
 POINT_COLOR = "#b4b2a9"
 # (cột cờ, nhãn, màu, marker) — màu theo bảng categorical đã kiểm tra CVD;
@@ -388,6 +394,7 @@ def timeseries_sdc(
     limits_by_year: Optional[Dict[int, Tuple[Optional[float], Optional[float]]]] = None,
     show_sdc: bool = True,
     show_sdc_ok: bool = True,
+    special_points: Optional[pd.DataFrame] = None,
 ) -> Optional[Path]:
     """Timeseries nhiều năm: điểm từng mix + moving average + mốc 4M +
     LTL/UTL theo năm + marker cho từng loại kết quả SDC."""
@@ -403,6 +410,15 @@ def timeseries_sdc(
         figsize=(style_cfg.get("figure_width_in", 13.0), style_cfg.get("figure_height_in", 6.5))
     )
     x_min, x_max = data[date_col].min(), data[date_col].max()
+
+    # Điểm đặc biệt (vd TKS): cột Date, Label, <value_col>. Mở rộng trục x nếu
+    # điểm nằm ngoài khoảng dữ liệu. Không tính vào moving average.
+    sp = pd.DataFrame()
+    if special_points is not None and not special_points.empty and value_col in special_points.columns:
+        sp = special_points.dropna(subset=["Date", value_col]).copy()
+        sp["Date"] = pd.to_datetime(sp["Date"])
+        if not sp.empty:
+            x_min, x_max = min(x_min, sp["Date"].min()), max(x_max, sp["Date"].max())
 
     marks = sorted(
         ((pd.Timestamp(it["date"]), str(it.get("label", ""))) for it in milestone_items(milestone_cfg)
@@ -453,6 +469,15 @@ def timeseries_sdc(
     for k, (d, label) in enumerate(marks):
         ax.axvline(d, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=8)
         _milestone_label(ax, d, label, k, milestone_cfg, ("data", "axes fraction"))
+
+    if not sp.empty:  # ngôi sao theo Status, không ghi chữ trên chart
+        status = sp["Status"] if "Status" in sp.columns else pd.Series("", index=sp.index)
+        for key, (color, name) in SPECIAL_STYLES.items():
+            grp = sp[status.fillna("").astype(str).str.upper() == key]
+            if grp.empty:
+                continue
+            ax.scatter(grp["Date"], grp[value_col], s=280, marker="*", color=color,
+                       edgecolors="#ffffff", linewidths=0.9, label=f"{name} ({len(grp)})", zorder=10)
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylabel(value_col)

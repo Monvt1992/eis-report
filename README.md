@@ -69,6 +69,17 @@ Chạy bản nào trước cũng được; bản chạy sau chỉ fetch phần d
   `Week` và chỉ vẽ mốc của năm đang xem. Nền chart đổi màu tại mỗi mốc.
 - Nên viết `Change content` không dấu để tránh lỗi font trên Windows.
 
+**Dữ liệu special `config/special.xlsx`** (cả 2 bản, từ v1.1.0): khi chạy,
+`main.py` / `main_milestone.py` hỏi có đọc file này không (Enter = không).
+Mỗi dòng là 1 mix đặc biệt vẽ thêm trên timeseries Task 3 bằng ngôi sao:
+
+| Year | Month | Day | Week | Type | MixNo | WtAvEis1 … WtAvEis6 | WtAvEis14 | Status |
+|---|---|---|---|---|---|---|---|---|
+| 2026 | 10 | 10 | 42 | 30/12 | C641-998 | 0.461 … | (tự tính) | OK |
+
+Status: `OK` = sao xanh dương, `NOK` = sao đỏ, để trống = sao đen. Chạy không
+hỏi: `python main.py --special` hoặc `--no-special`.
+
 ## Chạy nhanh
 
 ```bash
