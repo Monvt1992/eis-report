@@ -126,8 +126,9 @@ report:
     sdc_ok_markers: true # vòng tròn xanh cho mix test SDC OK
     special_points:      # dữ liệu special (vd mix thử nghiệm TKS) - main.py / main_milestone.py
       file: "config/special.xlsx"   # sẽ HỎI có đọc file này không (--special / --no-special để khỏi hỏi)
-      sheet: 0                      # Year|Month|Day|Week|Type|MixNo|WtAvEis1..6|WtAvEis14|Status
-                                    # Status: OK = sao xanh dương, NOK = sao đỏ, trống = sao đen
+      sheet: 0                      # Year|Month|Day|Week|Type|MixNo|WtAvEis1..6|WtAvEis14|Special|Status
+                                    # Status (màu): OK = xanh dương, NOK = đỏ, trống = đen
+                                    # Special (event): 1 event = sao 5 cánh; nhiều event = 4, 6, 8... cánh
   control_limits:        # đường LTL/UTL theo loại hàng / biến / năm (Task 2 + 3)
     enabled: true
     file: "data/SDC_result.xlsx"

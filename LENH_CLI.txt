@@ -1,0 +1,124 @@
+==============================================================================
+ EIS REPORT v1.1.0 / EIS MILESTONE v1.1.0 - TỔNG HỢP LỆNH CLI
+==============================================================================
+Chạy trong PowerShell. Mọi lệnh đều chạy từ thư mục gốc của dự án.
+
+  conda activate eis-report
+  cd C:\Users\hma2hc\.conda\envs\eis-report\eis-report
+
+Cài thư viện (một lần, hoặc sau khi cập nhật code):
+
+  pip install -r requirements.txt
+  pip install -r requirements-db.txt        # sqlalchemy, pyodbc, oracledb, pyarrow
+
+Password Oracle QM3 (user QM3R), chọn 1 trong 3 cách:
+  - Ghi vào config\secrets.yaml:   oracle_password: "..."   (không upload lên GitHub)
+  - Đặt cho phiên PowerShell:      $env:EIS_ORACLE_PASSWORD = "..."
+  - Để trống: script sẽ hỏi khi cần kết nối
+
+
+------------------------------------------------------------------------------
+ 1. TẠO REPORT (lệnh dùng hằng ngày)
+------------------------------------------------------------------------------
+Khi chạy, cả 2 lệnh sẽ hỏi:
+  Đọc thêm dữ liệu special từ config/special.xlsx? [y/N]:
+  -> y = vẽ thêm điểm special trên Task 3; Enter / n = vẽ như bình thường.
+
+  python main.py                       # Eis report: fetch phần mới -> chart -> output\EIS_Report_<ngày>.pptx
+  python main_milestone.py             # Eis milestone: như trên + mốc từ config\milestone.xlsx
+                                       #   -> output\EIS_Milestone_<ngày>.pptx
+
+Tuỳ chọn dùng được cho cả main.py và main_milestone.py:
+
+  --skip-fetch           Không query DB, chỉ vẽ lại report từ dữ liệu đã lưu (data\history)
+  --special              Đọc dữ liệu special, không hỏi
+  --no-special           Không đọc dữ liệu special, không hỏi
+  --types 24/6 30/12     Chỉ vẽ các loại hàng này (tên như trong config\material_mapping.xlsx)
+  --full                 Bỏ lịch sử, query lại toàn bộ từ đầu rồi vẽ report (chạy lâu)
+  --config <file>        Dùng file config khác (mặc định config\data_sources.yaml)
+
+Ví dụ thường dùng:
+
+  python main.py --skip-fetch                      # vẽ lại nhanh, không kết nối DB
+  python main.py --skip-fetch --special            # vẽ lại, có điểm special, không hỏi
+  python main.py --types 30/12 --no-special        # chỉ loại 30/12, không special
+  python main.py                                   # chạy trước (fetch phần mới)...
+  python main_milestone.py --skip-fetch            # ...rồi chạy bản milestone, không fetch lại
+
+Chạy theo lịch (Task Scheduler): không có người trả lời câu hỏi -> mặc định
+không đọc special. Muốn có special thì thêm --special vào lệnh.
+
+Luồng report cũ (trước v0.4, từ 3 file Excel có sẵn):
+
+  python main.py --legacy --config config\settings.yaml
+  python main.py --legacy --demo                   # chạy với sample_data\
+
+
+------------------------------------------------------------------------------
+ 2. CHỈ THU THẬP DỮ LIỆU (không vẽ report)
+------------------------------------------------------------------------------
+Lịch sử lưu ở data\history: mỗi lần chỉ query phần mới (+2 ngày overlap).
+
+  python scripts\fetch_all_sources.py              # cả 3 nguồn
+  python scripts\fetch_all_sources.py --full       # cả 3 nguồn, query lại từ đầu
+    (tuỳ chọn: --date-from YYYY-MM-DD  --date-to YYYY-MM-DD  --config <file>)
+
+Nguồn 1 - Mix result (SQL Server LTH-SQL-CLUSTER / DB_DATAMART_SQL):
+
+  python scripts\fetch_source1_mix.py
+  python scripts\fetch_source1_mix.py --date-from 2022-01-01 --date-to 2026-12-31
+  python scripts\fetch_source1_mix.py --full       # bỏ lịch sử nguồn 1, query lại
+  python scripts\fetch_source1_mix.py --probe      # liệt kê mã vật liệu có trong bảng Mix result
+                                                   #   (dùng khi query ra 0 dòng / kiểm tra mapping)
+  -> data\raw\source1_mix_result\mix_<Type>_<Mix>.xlsx + mix_ALL.xlsx
+
+Nguồn 2 - Production (Oracle QM3, operation 4020):
+
+  python scripts\fetch_source2_production.py
+  python scripts\fetch_source2_production.py --fb 0320800353 --date-from 2026-09-01
+  python scripts\fetch_source2_production.py --full
+  python scripts\fetch_source2_production.py --discover   # dò lại tên bảng/cột trong QM3
+  -> data\raw\source2_production\production_<Type>_<FB>_op4020.xlsx
+
+Nguồn 3 - SDC result (Excel):
+
+  python scripts\fetch_source3_sdc.py
+  python scripts\fetch_source3_sdc.py --file "D:\QM\SDC_result.xlsx"
+  -> data\raw\source3_sdc\sdc_result.xlsx
+
+Script cũ (query Mix result theo config\db.json, trước v0.4):
+
+  python scripts\fetch_mix_result.py [--config config\db.json] [--query <file.sql>] [--output <file.xlsx>]
+
+
+------------------------------------------------------------------------------
+ 3. SCRIPT RIÊNG: QUERY QM3 OPERATION 4040 / 4540 (qm3_query_ops.py)
+------------------------------------------------------------------------------
+File độc lập, không nằm trong dự án; đặt ở thư mục nào cũng được.
+Kết quả ra thư mục output_qm3 cạnh file script.
+Password: $env:QM3_PASSWORD = "..."  hoặc secrets.yaml cạnh script, hoặc nhập khi chạy.
+
+  python qm3_query_ops.py                                   # 4040 + 4540, 6 tháng gần nhất, mọi vật liệu
+  python qm3_query_ops.py --material 0320800353 0320800156  # chỉ một số mã vật liệu (nhẹ cho server)
+  python qm3_query_ops.py --operations 4040 --months 3
+  python qm3_query_ops.py --date-from 2026-05-01 --date-to 2026-11-06
+  python qm3_query_ops.py --chunk-days 3                    # chia nhỏ hơn nếu mỗi lần query lâu
+  python qm3_query_ops.py --thick --instant-client "C:\oracle\instantclient_19_20"   # khi lỗi DPY-3015
+
+
+------------------------------------------------------------------------------
+ 4. FILE CẤU HÌNH LIÊN QUAN
+------------------------------------------------------------------------------
+  config\data_sources.yaml      Cài đặt chung: kết nối, khoảng thời gian, report, chart
+  config\material_mapping.xlsx  Type | FB | Mix (6 loại hàng)
+  config\milestone.xlsx         Mốc cho Eis milestone: Year | Month | Day | Week | Type | Change content
+  config\special.xlsx           Dữ liệu special: Year | Month | Day | Week | Type | MixNo |
+                                WtAvEis1..6 | WtAvEis14 | Special | Status
+                                Status = màu sao (OK xanh dương, NOK đỏ, trống đen)
+                                Special = tên event = số cánh sao (1 event: 5 cánh;
+                                nhiều event: 4, 6, 8... cánh theo thứ tự trong file)
+  config\secrets.yaml           Password Oracle (tự tạo từ secrets.example.yaml)
+  data\SDC_result.xlsx          Nguồn 3 + sheet Control_Limit (LTL/UTL)
+  data\history\_run_log.txt     Nhật ký mỗi lần chạy
+
+Xem đầy đủ tuỳ chọn của một lệnh:  python main.py --help   (tương tự cho các script)

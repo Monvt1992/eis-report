@@ -8,11 +8,16 @@ theo [SemVer](https://semver.org/) (MAJOR.MINOR.PATCH).
 ### Added
 - Dữ liệu special (vd mix thử nghiệm TKS) trên timeseries Task 3, đọc từ
   `config/special.xlsx` — cấu trúc giống `config/milestone.xlsx`:
-  Year | Month | Day | Week | Type | MixNo | WtAvEis1..6 | WtAvEis14 | Status.
+  Year | Month | Day | Week | Type | MixNo | WtAvEis1..6 | WtAvEis14 | Special | Status.
   WtAvEis14 để trống thì tự tính = WtAvEis4 + |WtAvEis1| - |WtAvEis2|.
-- Cột Status: OK = ngôi sao xanh dương, NOK = ngôi sao đỏ, trống = ngôi sao
-  đen (giá trị khác: cảnh báo + vẽ như trống). Không ghi chữ trên chart, chỉ
-  có mục "Special OK / Special NOK / Special" trong legend. Điểm special chỉ
+- Cột Status = màu sao: OK = xanh dương, NOK = đỏ, trống = đen (giá trị khác:
+  cảnh báo + vẽ như trống).
+- Cột Special = tên special event (TKS, HKM...) = số cánh sao: 1 event -> sao 5
+  cánh; nhiều event -> 4, 6, 8... cánh theo thứ tự xuất hiện đầu tiên trong
+  file (cùng event cùng kiểu sao ở mọi chart). Trống = "Special". Tên event
+  được bỏ dấu tiếng Việt khi hiển thị.
+- Không ghi chữ trên chart; legend bên dưới ghi event + Status + số lần xuất
+  hiện, vd "TKS OK (1)". Điểm special chỉ
   vẽ cho đúng loại hàng ở cột Type, không tính vào moving average, không vào
   boxplot / file Excel.
 - `main.py` và `main_milestone.py` hỏi ngay khi chạy: "Đọc thêm dữ liệu special

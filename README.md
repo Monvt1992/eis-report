@@ -73,12 +73,20 @@ Chạy bản nào trước cũng được; bản chạy sau chỉ fetch phần d
 `main.py` / `main_milestone.py` hỏi có đọc file này không (Enter = không).
 Mỗi dòng là 1 mix đặc biệt vẽ thêm trên timeseries Task 3 bằng ngôi sao:
 
-| Year | Month | Day | Week | Type | MixNo | WtAvEis1 … WtAvEis6 | WtAvEis14 | Status |
-|---|---|---|---|---|---|---|---|---|
-| 2026 | 10 | 10 | 42 | 30/12 | C641-998 | 0.461 … | (tự tính) | OK |
+| Year | Month | Day | Week | Type | MixNo | WtAvEis1 … WtAvEis6 | WtAvEis14 | Special | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| 2026 | 9 | 7 | 37 | 30/12 | C641-999 | -1.004 … | (tự tính) | TKS | OK |
+| 2026 | 10 | 10 | 42 | 30/12 | C641-998 | 0.461 … | (tự tính) | HKM | OK |
 
-Status: `OK` = sao xanh dương, `NOK` = sao đỏ, để trống = sao đen. Chạy không
-hỏi: `python main.py --special` hoặc `--no-special`.
+- **Status = màu**: `OK` = xanh dương, `NOK` = đỏ, để trống = đen.
+- **Special = event = số cánh sao**: chỉ 1 event thì sao 5 cánh thường; từ 2
+  event trở lên thì event xuất hiện đầu tiên trong file là sao 4 cánh, kế tiếp
+  6 cánh, rồi 8, 10... Cùng 1 event luôn cùng kiểu sao ở mọi chart. Để trống =
+  event "Special".
+- Trên chart chỉ có ngôi sao + màu; legend bên dưới ghi event, Status và số
+  lần xuất hiện trên chart đó, vd `TKS OK (1)`, `HKM NOK (2)`.
+
+Chạy không hỏi: `python main.py --special` hoặc `--no-special`.
 
 ## Chạy nhanh
 

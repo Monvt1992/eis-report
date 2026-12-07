@@ -344,11 +344,11 @@ def timeseries_with_ma(
 # v0.6.0: giới hạn LTL/UTL + timeseries có marker SDC (Task 3)
 # --------------------------------------------------------------------------
 LIMIT_COLOR = "#52514e"
-# Điểm special (config/special.xlsx) theo cột Status: (màu ngôi sao, tên trong legend)
-SPECIAL_STYLES = {
-    "OK": ("#0b3fbf", "Special OK"),     # xanh dương
-    "NOK": ("#d00000", "Special NOK"),   # đỏ
-    "": ("#0b0b0b", "Special"),          # trống -> đen
+# Điểm special (config/special.xlsx): màu theo cột Status, số cánh sao theo event (cột Star)
+SPECIAL_COLORS = {
+    "OK": "#0b3fbf",   # xanh dương
+    "NOK": "#d00000",  # đỏ
+    "": "#0b0b0b",     # trống -> đen
 }
 MA_COLOR = "#2a78d6"
 POINT_COLOR = "#b4b2a9"
@@ -470,14 +470,17 @@ def timeseries_sdc(
         ax.axvline(d, color=milestone_cfg.get("line_color", "#C00000"), linewidth=2, linestyle="--", zorder=8)
         _milestone_label(ax, d, label, k, milestone_cfg, ("data", "axes fraction"))
 
-    if not sp.empty:  # ngôi sao theo Status, không ghi chữ trên chart
-        status = sp["Status"] if "Status" in sp.columns else pd.Series("", index=sp.index)
-        for key, (color, name) in SPECIAL_STYLES.items():
-            grp = sp[status.fillna("").astype(str).str.upper() == key]
-            if grp.empty:
-                continue
-            ax.scatter(grp["Date"], grp[value_col], s=280, marker="*", color=color,
-                       edgecolors="#ffffff", linewidths=0.9, label=f"{name} ({len(grp)})", zorder=10)
+    if not sp.empty:  # ngôi sao: màu theo Status, số cánh theo event; không ghi chữ trên chart
+        sp["Status"] = sp.get("Status", pd.Series("", index=sp.index)).fillna("").astype(str).str.upper()
+        sp.loc[~sp["Status"].isin(SPECIAL_COLORS), "Status"] = ""
+        sp["Special"] = sp.get("Special", pd.Series("Special", index=sp.index)).fillna("Special").astype(str)
+        sp["Star"] = pd.to_numeric(sp.get("Star", pd.Series(5, index=sp.index)), errors="coerce").fillna(5).astype(int)
+        order = {k: i for i, k in enumerate(SPECIAL_COLORS)}
+        groups = sorted(sp.groupby(["Star", "Special", "Status"]), key=lambda g: (g[0][0], order[g[0][2]]))
+        for (star, event, status), grp in groups:
+            label = f"{event} {status} ({len(grp)})" if status else f"{event} ({len(grp)})"
+            ax.scatter(grp["Date"], grp[value_col], s=300, marker=(star, 1, 0), color=SPECIAL_COLORS[status],
+                       edgecolors="#ffffff", linewidths=0.9, label=label, zorder=10)
 
     ax.set_xlim(x_min, x_max)
     ax.set_ylabel(value_col)

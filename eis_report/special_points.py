@@ -2,7 +2,7 @@
 
 Đọc từ config/special.xlsx, cấu trúc giống config/milestone.xlsx; mỗi dòng = 1 mix:
 
-    Year | Month | Day | Week | Type | MixNo | WtAvEis1 .. WtAvEis6 | WtAvEis14 | Status
+    Year | Month | Day | Week | Type | MixNo | WtAvEis1 .. WtAvEis6 | WtAvEis14 | Special | Status
 
 - Ngày = Year-Month-Day; thiếu Month/Day thì lấy thứ Hai của tuần ISO `Week`.
   (File cũ có cột `Date` cũng đọc được.)
@@ -10,16 +10,23 @@
   "30/12" thành ngày 30-tháng-12 thì code tự đổi lại.
 - WtAvEisN hoặc WtAvgEisN đều được. WtAvEis14 để trống thì tự tính
   = WtAvEis4 + |WtAvEis1| - |WtAvEis2|.
-- Status: OK -> ngôi sao xanh dương, NOK -> ngôi sao đỏ, trống -> ngôi sao đen.
+- Special: tên special event (vd TKS, HKM). Mỗi event một kiểu ngôi sao:
+  chỉ có 1 event -> sao 5 cánh thường; từ 2 event trở lên -> event thứ nhất
+  sao 4 cánh, thứ hai 6 cánh, thứ ba 8 cánh... Thứ tự event = thứ tự xuất hiện
+  lần đầu trong file, tính chung cho cả file nên mọi chart dùng cùng 1 kiểu
+  sao cho 1 event. Để trống -> event "Special".
+- Status: màu ngôi sao. OK -> xanh dương, NOK -> đỏ, trống -> đen.
   Giá trị khác được coi như trống (có cảnh báo).
 Điểm special KHÔNG tính vào moving average, không vào boxplot / file Excel,
-và không có chữ ghi chú trên chart (chỉ ngôi sao + mục trong legend).
+và không có chữ ghi chú trên chart: chỉ ngôi sao + màu; legend dưới chart ghi
+tên event, Status và số lần xuất hiện trên chart đó.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -28,7 +35,7 @@ import pandas as pd
 from .milestones import normalize_type
 
 STATUSES = ("OK", "NOK", "")
-OUT_COLUMNS = ["Date", "Type", "MixNo", "Status",
+OUT_COLUMNS = ["Date", "Type", "MixNo", "Special", "Star", "Status",
                "WtAvgEis1", "WtAvgEis2", "WtAvgEis3", "WtAvgEis4", "WtAvgEis5", "WtAvgEis6", "WtAvgEis14"]
 
 
@@ -50,6 +57,23 @@ def normalize_status(value: Any) -> str:
     return str(value).strip().upper().replace(" ", "")
 
 
+DEFAULT_EVENT = "Special"
+
+
+def normalize_event(value: Any) -> str:
+    """Tên event; chữ trên chart chỉ dùng ASCII (bỏ dấu tiếng Việt) để legend không mất chữ trên Windows."""
+    if value is None or (not isinstance(value, str) and pd.isna(value)):
+        return DEFAULT_EVENT
+    text = unicodedata.normalize("NFKD", str(value).replace("đ", "d").replace("Đ", "D"))
+    text = " ".join(text.encode("ascii", "ignore").decode().split())
+    return text or DEFAULT_EVENT
+
+
+def star_points(index: int, n_events: int) -> int:
+    """Số cánh sao: 1 event -> 5 (sao thường); nhiều event -> 4, 6, 8, ... theo thứ tự."""
+    return 5 if n_events <= 1 else 4 + 2 * index
+
+
 def load_special_points(path: str | Path, sheet: Any = 0) -> pd.DataFrame:
     path = Path(path)
     if not path.exists():
@@ -68,6 +92,8 @@ def load_special_points(path: str | Path, sheet: Any = 0) -> pd.DataFrame:
             rename[c] = "Type"
         elif k in ("mixno", "mix", "mixnumber"):
             rename[c] = "MixNo"
+        elif k in ("special", "specialevent", "event"):
+            rename[c] = "Special"
     df = raw.rename(columns=rename).dropna(how="all").copy()
     if "Type" not in df.columns:
         raise KeyError(f"File {path} thiếu cột Type. Cột hiện có: {list(raw.columns)}")
@@ -101,6 +127,9 @@ def load_special_points(path: str | Path, sheet: Any = 0) -> pd.DataFrame:
     df["Type"] = df["Type"].map(normalize_type)
     df = df[df["Type"] != ""].copy()
     df["MixNo"] = df["MixNo"].fillna("").astype(str).str.strip() if "MixNo" in df.columns else ""
+    df["Special"] = df["Special"].map(normalize_event) if "Special" in df.columns else DEFAULT_EVENT
+    events = list(dict.fromkeys(df["Special"]))  # thứ tự xuất hiện lần đầu trong file
+    df["Star"] = df["Special"].map(lambda e: star_points(events.index(e), len(events)))
     df["Status"] = df["Status"].map(normalize_status) if "Status" in df.columns else ""
     odd = ~df["Status"].isin(STATUSES)
     if odd.any():
@@ -112,7 +141,7 @@ def load_special_points(path: str | Path, sheet: Any = 0) -> pd.DataFrame:
         df[col] = pd.to_numeric(df[col], errors="coerce") if col in df.columns else float("nan")
     need14 = df["WtAvgEis14"].isna()
     df.loc[need14, "WtAvgEis14"] = (df["WtAvgEis4"] + df["WtAvgEis1"].abs() - df["WtAvgEis2"].abs())[need14]
-    return df[OUT_COLUMNS].sort_values("Date").reset_index(drop=True)
+    return df[OUT_COLUMNS].sort_values("Date", kind="stable").reset_index(drop=True)
 
 
 def points_for(points: Optional[pd.DataFrame], typ: str) -> pd.DataFrame:

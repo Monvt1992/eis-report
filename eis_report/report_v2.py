@@ -141,7 +141,7 @@ def build_report(cfg: Dict[str, Any], types: Optional[List[str]] = None,
             print(f"[Report] Dữ liệu special (Task 3): {len(specials)} mix từ {sp_file}")
             for _, r in specials.iterrows():
                 warn = "" if r["Type"].lower() in known else "  ! Type không có trong material_mapping"
-                print(f"           {r['Date']:%Y-%m-%d} {r['Type']} {r['MixNo']} [{r['Status'] or 'trống'}]{warn}")
+                print(f"           {r['Date']:%Y-%m-%d} {r['Type']} {r['MixNo']} {r['Special']} (sao {r['Star']} cánh) [{r['Status'] or 'trống'}]{warn}")
         except FileNotFoundError:
             print(f"[Report] ! Không có {sp_file} -> vẽ như bình thường, không có dữ liệu special")
     else:
